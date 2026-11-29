@@ -124,14 +124,17 @@ final class NowPlaying {
         return .success
     }
 
-    /// AirPlay adds seconds of output latency; give the audio renderer more data ahead of the clock.
+    /// AirPlay adds seconds of output latency; give the audio renderer more data ahead of the clock
+    /// and hold the clock until the receiver has buffered (else its audio lags the picture).
     private func applyRouteLatency() {
         let airPlay = AVAudioSession.sharedInstance().currentRoute.outputs.contains { $0.portType == .airPlay }
         let presenter = model.player.presenter
         let latency = airPlay ? 2.0 : 0.4
-        guard presenter.latency != latency else { return }
+        audioLog.info("output latency \(AVAudioSession.sharedInstance().outputLatency, privacy: .public) s, AirPlay \(airPlay, privacy: .public)")
+        guard presenter.latency != latency || presenter.waitsForOutput != airPlay else { return }
         presenter.latency = latency
         presenter.maxBuffered = airPlay ? 4.0 : 2.5
+        presenter.waitsForOutput = airPlay
         model.player.resync()
     }
 

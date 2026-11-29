@@ -37,6 +37,16 @@ public final class AVPresenter: @unchecked Sendable {
     private let lock = NSLock()
     private var _latency = 0.4
     private var _maxBuffered = 2.5
+    private var _waitsForOutput = false
+    /// The output never reported enough data after a waiting anchor: start without waiting until the next flush.
+    private var outputStartStalled = false
+    /// Presentation time the clock was anchored at, and when (for the start-delay log).
+    private var anchorTime = 0.0
+    private var anchorWallTime: Date?
+    /// Waiting anchor: the clock is set to `anchorTime` but not started until the audio renderer is ready.
+    private var startPending = false
+    /// Longest wait for the audio renderer before starting the clock anyway.
+    private let maxStartWait = 3.0
     private var needsReanchor = false
     private var anchored = false
     private var hasAudio = false
@@ -50,6 +60,18 @@ public final class AVPresenter: @unchecked Sendable {
     private var audioFormatKey: (Int, Int) = (0, 0)
     private var videoFormat: CMVideoFormatDescription?
     private var frames = FrameHistory<CVPixelBuffer>()
+
+    /// Start the clock only once the audio renderer reports enough data for a reliable start
+    /// (`hasSufficientMediaDataForReliablePlaybackStart`), and let the synchronizer hold it further
+    /// until the output is ready (`delaysRateChangeUntilHasSufficientMediaData`). Needed for AirPlay:
+    /// a clock started right after the first enqueue runs before the renderer's AirPlay pipeline
+    /// exists, and buffered AirPlay then anchors the receiver at (clock start time, host time of the
+    /// first sample), so the audio is heard as late as the first sample is ahead of the clock
+    /// (`latency`). Local outputs start right away. Takes effect at the next anchor.
+    public var waitsForOutput: Bool {
+        get { lock.lock(); defer { lock.unlock() }; return _waitsForOutput }
+        set { lock.lock(); _waitsForOutput = newValue; lock.unlock() }
+    }
 
     public var videoDisplaySize: CGSize {
         lock.lock(); defer { lock.unlock() }
@@ -123,6 +145,8 @@ public final class AVPresenter: @unchecked Sendable {
         anchored = false
         needsReanchor = false
         lastAudioEnd = nil
+        outputStartStalled = false
+        startPending = false
         stopClockLocked()
         presenterLog.info("flush at \(self.now, privacy: .public)")
         // A new audio renderer rather than a flushed one: over AirPlay a renderer flushed and fed
@@ -177,8 +201,36 @@ public final class AVPresenter: @unchecked Sendable {
         if anchored { return }
         if hasAudio && !isAudio { return }
         anchored = true
-        presenterLog.info("anchor at \(t, privacy: .public) (\(isAudio ? "audio" : "video", privacy: .public), latency \(self._latency, privacy: .public))")
-        synchronizer.setRate(1, time: CMTime(seconds: t - _latency, preferredTimescale: 90000))
+        let waits = _waitsForOutput && !outputStartStalled
+        anchorTime = t - _latency
+        anchorWallTime = waits ? Date() : nil
+        presenterLog.info("anchor at \(t, privacy: .public) (\(isAudio ? "audio" : "video", privacy: .public), latency \(self._latency, privacy: .public), waits \(waits, privacy: .public))")
+        synchronizer.delaysRateChangeUntilHasSufficientMediaData = waits
+        // Waiting: hold the clock at the anchor; `startIfReady` starts it after later enqueues.
+        startPending = waits && isAudio
+        synchronizer.setRate(startPending ? 0 : 1, time: CMTime(seconds: anchorTime, preferredTimescale: 90000))
+    }
+
+    /// Start a held clock once the audio renderer has enough data (or after `maxStartWait`).
+    private func startIfReady(_ renderer: AVSampleBufferAudioRenderer) {
+        lock.lock(); defer { lock.unlock() }
+        guard startPending, anchored, renderer === audioRenderer, let since = anchorWallTime else { return }
+        let ready = renderer.hasSufficientMediaDataForReliablePlaybackStart
+        let waited = Date().timeIntervalSince(since)
+        guard ready || waited >= maxStartWait else { return }
+        startPending = false
+        presenterLog.info("start clock after \(waited, privacy: .public) s (renderer ready \(ready, privacy: .public), buffered \((self.lastAudioEnd ?? self.anchorTime) - self.anchorTime, privacy: .public) s)")
+        synchronizer.setRate(1, time: CMTime(seconds: anchorTime, preferredTimescale: 90000))
+    }
+
+    /// Whether a waiting anchor's clock is still held (lock held). Logs the wait once it ends.
+    private func clockHeld(at clock: Double) -> Bool {
+        guard let since = anchorWallTime else { return false }
+        if startPending { return true }
+        if clock <= anchorTime + 0.001 { return true }
+        presenterLog.info("output started after \(Date().timeIntervalSince(since), privacy: .public) s")
+        anchorWallTime = nil
+        return false
     }
 
     // MARK: - Video
@@ -274,6 +326,13 @@ public final class AVPresenter: @unchecked Sendable {
             } else if t - clock > _maxBuffered + _latency {
                 // Too far ahead (sender clock faster than ours / burst). Jump forward.
                 anchored = false
+                if clockHeld(at: clock) {
+                    // Waited for the output and it never started: do not wait again.
+                    presenterLog.error("output did not start; anchoring without waiting")
+                    outputStartStalled = true
+                }
+            } else {
+                _ = clockHeld(at: clock)
             }
             if !anchored {
                 presenterLog.info("re-anchor: t=\(t, privacy: .public) clock=\(clock, privacy: .public) system flush=\(self.needsReanchor, privacy: .public) jumped=\(jumped, privacy: .public)")
@@ -311,6 +370,7 @@ public final class AVPresenter: @unchecked Sendable {
             renderer.flush()
         }
         renderer.enqueue(sb)
+        startIfReady(renderer)
     }
 
     /// Seconds of audio queued ahead of the clock (for the status bar).
