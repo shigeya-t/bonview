@@ -8,7 +8,8 @@ import TSCore
 /// picture fills the screen and the controls appear on tap. Wide (iPad landscape): picture with
 /// the panel at the side, like the macOS window. The full-screen button locks the screen to landscape
 /// and shows only the picture; channel and programme information appear for a few seconds on entry,
-/// on channel / programme changes and on tap.
+/// on channel / programme changes and on tap. Swiping the picture up enters full screen, down leaves
+/// it, and left / right changes the channel.
 struct PlayerScreen: View {
     @Environment(AppModel.self) private var model
     @Environment(PictureInPicture.self) private var pip: PictureInPicture?
@@ -68,6 +69,9 @@ struct PlayerScreen: View {
                         // (再接続, 設定を開く) get every tap.
                         .gesture(TapGesture().onEnded { setControlsVisible(!controlsVisible) },
                                  including: full ? .all : .subviews)
+                        // Swipes work in every layout; a drag is not a tap, so buttons on the picture
+                        // still get theirs.
+                        .simultaneousGesture(swipeGesture(full: full))
                         .frame(width: r.width, height: r.height)
                         .position(x: r.midX, y: r.midY)
                 }
@@ -160,6 +164,50 @@ struct PlayerScreen: View {
     private func exitFullScreen() {
         isFullScreen = false
         OrientationLock.release()
+    }
+
+    // MARK: Swipes on the picture
+
+    /// Up: full screen. Down (in full screen, including a sideways iPhone): leave it.
+    /// Left / right: next / previous channel (the content follows the finger, like paging).
+    private func swipeGesture(full: Bool) -> some Gesture {
+        DragGesture(minimumDistance: 20)
+            .onEnded { value in
+                guard sheet == nil, let swipe = Swipe(value) else { return }
+                switch swipe {
+                case .up where !full: enterFullScreen()
+                case .down where full: exitFullScreen()
+                case .left where !model.spaces.isEmpty:
+                    model.stepChannel(1)
+                    if full { setControlsVisible(true) }
+                case .right where !model.spaces.isEmpty:
+                    model.stepChannel(-1)
+                    if full { setControlsVisible(true) }
+                default: break
+                }
+            }
+    }
+
+    private enum Swipe {
+        case up, down, left, right
+
+        /// Distance that counts as a swipe, or a shorter flick predicted to travel twice as far.
+        private static let distance: CGFloat = 60
+
+        /// nil when the drag was too short or too diagonal.
+        init?(_ value: DragGesture.Value) {
+            let t = value.translation, p = value.predictedEndTranslation
+            func far(_ d: CGFloat, _ predicted: CGFloat) -> Bool {
+                abs(d) >= Self.distance || (abs(predicted) >= Self.distance * 2 && d.sign == predicted.sign)
+            }
+            if abs(t.width) > abs(t.height) * 1.5, far(t.width, p.width) {
+                self = t.width < 0 ? .left : .right
+            } else if abs(t.height) > abs(t.width) * 1.5, far(t.height, p.height) {
+                self = t.height < 0 ? .up : .down
+            } else {
+                return nil
+            }
+        }
     }
 
     private func setControlsVisible(_ visible: Bool) {
