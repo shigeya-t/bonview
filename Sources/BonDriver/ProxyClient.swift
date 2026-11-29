@@ -67,10 +67,10 @@ public final class ProxyClient: BonDriver, @unchecked Sendable {
         client.startReceiver()
         do {
             guard try client.call(.string(.selectBonDriver, config.bonDriver)).boolValue else {
-                throw BonDriverError.rejected("SelectBonDriver(\(config.bonDriver))")
+                throw BonDriverError.rejected(Self.selectRejectedMessage(config.bonDriver))
             }
             guard try client.call(ProxyPacket(.createBonDriver)).boolValue else {
-                throw BonDriverError.rejected("CreateBonDriver(\(config.bonDriver))")
+                throw BonDriverError.rejected(Self.createRejectedMessage(config.bonDriver))
             }
             client.bonDriverCreated = true
         } catch {
@@ -78,6 +78,28 @@ public final class ProxyClient: BonDriver, @unchecked Sendable {
             throw error
         }
         return client
+    }
+
+    /// SelectBonDriver fails when the name is neither a group in BonDriverProxyEx.ini nor a DLL
+    /// next to the server exe.
+    static func selectRejectedMessage(_ name: String) -> String {
+        """
+        サーバーに BonDriver「\(name)」がありません。\
+        BonDriverProxyEx.ini のグループ名、または exe と同じフォルダの DLL 名と一致しているか確認してください \
+        (SelectBonDriver)
+        """
+    }
+
+    /// CreateBonDriver fails when the server could not load the DLL or its CreateBonDriver()
+    /// returned NULL. BonDriverProxyEx only knows about its own clients, so this is typically a
+    /// tuner held directly by another program on the server (recording software, a local viewer,
+    /// BonDriverTunnel / BonDriverLocalProxy), not a lack of tuners on the proxy itself.
+    static func createRejectedMessage(_ name: String) -> String {
+        """
+        サーバー側で BonDriver「\(name)」を開けませんでした。\
+        サーバー上の別のソフト（録画ソフト、視聴ソフト、BonDriverTunnel など）がチューナーを直接使っていないか、\
+        DLL が揃っていて 32bit/64bit が exe と一致しているかを確認してください (CreateBonDriver)
+        """
     }
 
     deinit { teardown() }

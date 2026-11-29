@@ -11,6 +11,8 @@ final class MockProxyServer: @unchecked Sendable {
     var spaces: [(String, [String])] = [("UHF", ["NHK総合", "Eテレ"]), ("BS", ["BS朝日"])]
     var acceptedDriver = "BonDriver_Mock.dll"
     var lockedChannel = false
+    /// Answer CreateBonDriver with false (the server could not open the DLL / tuner).
+    var failCreate = false
     /// Commands the server reads but never answers (a stuck server).
     var unanswered: Set<ProxyCommand> = []
     var tsChunk = Data(repeating: 0x47, count: 188 * 4)
@@ -63,7 +65,9 @@ final class MockProxyServer: @unchecked Sendable {
             case .selectBonDriver:
                 let name = String(decoding: p.body.prefix { $0 != 0 }, as: UTF8.self)
                 try? s.send(ProxyPacket.bool(.selectBonDriver, name == acceptedDriver).encoded())
-            case .createBonDriver, .openTuner, .purgeTsStream, .setLnbPower:
+            case .createBonDriver:
+                try? s.send(ProxyPacket.bool(cmd, !failCreate).encoded())
+            case .openTuner, .purgeTsStream, .setLnbPower:
                 try? s.send(ProxyPacket.bool(cmd, true).encoded())
             case .enumTuningSpace:
                 let i = Int(p.body.readBE32(at: 0)!)

@@ -118,8 +118,27 @@ import Testing
         let server = try MockProxyServer()
         server.start()
         defer { server.stop() }
-        #expect(throws: BonDriverError.self) {
+        do {
             _ = try ProxyClient.connect(config: ProxyConfig(address: "127.0.0.1", port: server.port, bonDriver: "nope.dll"))
+            Issue.record("connect should fail")
+        } catch {
+            #expect(error is BonDriverError)
+            #expect(String(describing: error).contains("「nope.dll」がありません"))
+        }
+    }
+
+    @Test func createBonDriverFailureExplainsTheCause() throws {
+        let server = try MockProxyServer()
+        server.failCreate = true
+        server.start()
+        defer { server.stop() }
+        do {
+            _ = try ProxyClient.connect(config: ProxyConfig(address: "127.0.0.1", port: server.port, bonDriver: server.acceptedDriver))
+            Issue.record("connect should fail")
+        } catch {
+            let text = String(describing: error)
+            #expect(text.contains("開けませんでした"))
+            #expect(text.contains("CreateBonDriver"))
         }
     }
 
