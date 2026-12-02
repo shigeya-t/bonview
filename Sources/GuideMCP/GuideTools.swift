@@ -400,7 +400,9 @@ public final class GuideTools {
         if let e = ev.end { o["end"] = Self.iso(e) }
         if let d = ev.duration { o["minutes"] = Int((d / 60).rounded()) }
         if let g = ev.genre, Int(g) < Self.genreNames.count { o["genre"] = Self.genreNames[Int(g)] }
-        if description, !ev.text.isEmpty { o["description"] = ev.text }
+        // Some stations send a lone space (half- or full-width) for "no description".
+        let text = ev.text.trimmingCharacters(in: .whitespacesAndNewlines)
+        if description, !text.isEmpty { o["description"] = text }
         return o
     }
 

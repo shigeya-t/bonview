@@ -46,7 +46,7 @@ private final class Fixture {
             drama.audioComponents = [AudioComponent(componentTag: 0x10, componentType: 0x03, isMainComponent: true, languages: ["jpn"])]
             store.insert(drama, for: k1)
             store.insert(EventInfo(serviceID: 101, eventID: 7, start: t.addingTimeInterval(-3600), duration: 7200,
-                                   title: "名作映画", text: "", genre: 6), for: k2)
+                                   title: "名作映画", text: " 　", genre: 6), for: k2)
             store.insert(EventInfo(serviceID: 101, eventID: 8, start: t.addingTimeInterval(24 * 3600), duration: 3600,
                                    title: "ドラマ再放送", text: "山田太郎 主演", genre: 3), for: k2)
             try JSONEncoder().encode(store).write(to: dir.appendingPathComponent("\(server.uuidString).json"))
@@ -98,6 +98,9 @@ private func titles(_ list: Any?) -> [String] {
         #expect((terr["now"] as? [String: Any])?["title"] as? String == "お昼のニュース")
         #expect((terr["now"] as? [String: Any])?["genre"] as? String == "ニュース/報道")
         #expect((terr["next"] as? [String: Any])?["start"] as? String == "2026-12-02T12:30:00+09:00")
+        let bs = list.first { $0["id"] as? String == "1-0-101" }!
+        #expect((bs["now"] as? [String: Any])?["title"] as? String == "名作映画")
+        #expect((bs["now"] as? [String: Any])?["description"] == nil) // blank text is left out
         let later = try f.tools.whatsOn(["at": "2026-12-03T12:30"])["channels"] as! [[String: Any]]
         #expect((later[0]["now"] as? [String: Any])?["title"] as? String == "ドラマ再放送")
     }
