@@ -38,6 +38,10 @@ export FFMPEG_PREFIX="${FFMPEG_PREFIX%/}"
 swift build -c "$CONFIG" --product BonView 2>&1 | awk '!/ld: warning/'
 BIN="$(swift build -c "$CONFIG" --show-bin-path)/BonView"
 [[ -x "$BIN" ]] || { echo "build failed" >&2; exit 1; }
+# The programme guide MCP server (stdio) ships next to the app executable; it links no FFmpeg.
+swift build -c "$CONFIG" --product bonview-mcp 2>&1 | awk '!/ld: warning/'
+MCP_BIN="$(swift build -c "$CONFIG" --show-bin-path)/bonview-mcp"
+[[ -x "$MCP_BIN" ]] || { echo "bonview-mcp build failed" >&2; exit 1; }
 
 APP=${APP:-build/BonView.app}
 rm -rf "$APP"
@@ -80,6 +84,9 @@ else
   FFMPEG_CREDITS="<h3>FFmpeg</h3>
 <p>映像・音声のデコードに <a href=\"https://ffmpeg.org/\">FFmpeg</a> を使っています（このビルドには同梱していません）。</p>"
 fi
+# Signed before the bundle and without the app's entitlements (added to SIGN_ARGS below).
+cp "$MCP_BIN" "$APP/Contents/MacOS/bonview-mcp"
+sign "$APP/Contents/MacOS/bonview-mcp"
 # Credits for the standard About panel (NSApplication reads Contents/Resources/Credits.html).
 FFMPEG_CREDITS="$FFMPEG_CREDITS" python3 -c 'import os, sys; sys.stdout.write(open("macOS/Resources/Credits.html").read().replace("@FFMPEG@", os.environ["FFMPEG_CREDITS"]))' \
   > "$APP/Contents/Resources/Credits.html"
@@ -105,7 +112,7 @@ PLIST
   [[ -n "${PROVISIONING_PROFILE:-}" ]] && cp "$PROVISIONING_PROFILE" "$APP/Contents/embedded.provisionprofile"
   SIGN_ARGS+=(--entitlements "$ENTITLEMENTS")
 fi
-# Nested code (Contents/Frameworks) is already signed; sign the bundle last.
+# Nested code (Contents/Frameworks, bonview-mcp) is already signed; sign the bundle last.
 sign "$APP"
 codesign --verify --deep --strict "$APP"
 echo "$APP"

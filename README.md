@@ -50,6 +50,7 @@ flowchart LR
 - [BonView の設定](#bonview-の設定)
 - [使い方](#使い方)
 - [コマンドラインツール bdpcat](#コマンドラインツール-bdpcat)
+- [番組表の MCP サーバー](#番組表の-mcp-サーバー)
 - [チューナーなしで試す](#チューナーなしで試す)
 - [トラブルシューティング](#トラブルシューティング)
 - [構成](#構成)
@@ -84,6 +85,8 @@ flowchart LR
   - 録画済みの `.ts` / `.m2ts` を開けます。Finder の「このアプリケーションで開く」や、`BonView.app/Contents/MacOS/BonView file.ts` からも開けます。
 - **コマンドラインクライアント `bdpcat`**
   - チャンネル一覧の表示、TS の保存、ストリーム情報の表示、チャンネルスキャンができます。
+- **番組表の MCP サーバー `bonview-mcp`**
+  - BonView が保存した番組表を、Claude などの AI アシスタントから検索・参照できます（[詳しく](#番組表の-mcp-サーバー)）。
 
 ## 動作環境
 
@@ -343,6 +346,37 @@ swift run bdpcat --tunnel -a 192.168.0.10 -d PT-T --list                # BonDri
 | `--space S --channel C` | 選局 |
 | `-t SEC` / `-o FILE\|-` / `--info` | 受信時間 / 出力先 / 終了時にサービス・エラー数を表示 |
 
+## 番組表の MCP サーバー
+
+`BonView.app/Contents/MacOS/bonview-mcp` は、BonView が保存した番組表を [MCP](https://modelcontextprotocol.io/)（Model Context Protocol）で提供するサーバーです。Claude などの MCP クライアントに登録すると、「今夜のドラマは？」「来週の◯◯の放送予定は？」のように番組表について質問できます。
+
+```bash
+claude mcp add bonview-epg -- /Applications/BonView.app/Contents/MacOS/bonview-mcp
+```
+
+Claude Desktop などでは、設定ファイル（`claude_desktop_config.json` など）に次のように追加します。
+
+```json
+{
+  "mcpServers": {
+    "bonview-epg": { "command": "/Applications/BonView.app/Contents/MacOS/bonview-mcp" }
+  }
+}
+```
+
+| ツール | 内容 |
+|---|---|
+| `list_servers` | 登録済みのサーバーと、保存されている番組表の期間・件数 |
+| `list_channels` | チャンネル一覧（アプリと同じ並び順、非表示のチャンネルは除外）と放送中の番組 |
+| `whats_on` | 全チャンネルの放送中の番組と次の番組（時刻を指定可能） |
+| `get_schedule` | チャンネルごとの番組表（放送日 04:00〜翌 04:00、または時刻範囲） |
+| `search_programs` | 番組名・概要・詳細情報のキーワード検索、ジャンル・チャンネルでの絞り込み |
+| `get_program` | 番組の詳細（出演者などの詳細情報、ジャンル、音声） |
+
+- 読み取り専用です。アプリの設定（サーバー名・チャンネルスキャン結果・並び順）と `~/Library/Application Support/BonView/EPG/` の番組表を読むだけで、ネットワークには接続せず、サーバーのアドレスも返しません。
+- 番組表は BonView が放送から取得したものです。BonView で接続して番組表を取得しておいてください（アプリは数分ごとに保存します）。
+- ソースからは `swift run bonview-mcp` でも起動できます（`--epg-dir`、`--defaults-domain` で読み込み先を変更できます）。
+
 ## チューナーなしで試す
 
 付属のモックサーバーは、TS ファイルをチャンネルとして配信します。BonDriverProxy と BonDriverTunnel の両方のプロトコルに対応し、PCR に合わせて実時間で送ります。
@@ -402,6 +436,7 @@ Swift Package Manager の 1 つのパッケージで、次のモジュールに�
 | `Shared/` | アプリのモデル・番組表・字幕描画など、macOS 版と iOS 版で共通のコード（macOS のターゲットからはシンボリックリンク `macOS/BonView/Shared` で参照） |
 | `iOS/` | iOS / iPadOS アプリ（XcodeGen の `project.yml` と iOS 用の画面） |
 | `bdpcat` | コマンドラインクライアント |
+| `GuideMCP` / `bonview-mcp` | 保存された番組表を提供する MCP サーバー（stdio） |
 
 開発者向けの詳しい説明は [AGENTS.md](AGENTS.md) にあります。
 

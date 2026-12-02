@@ -22,6 +22,7 @@ let package = Package(
     products: [
         .executable(name: "BonView", targets: ["BonView"]),
         .executable(name: "bdpcat", targets: ["bdpcat"]),
+        .executable(name: "bonview-mcp", targets: ["bonview-mcp"]),
         .library(name: "BonDriver", targets: ["BonDriver"]),
         .library(name: "TSCore", targets: ["TSCore"]),
         .library(name: "MediaCore", targets: ["MediaCore"]),
@@ -61,11 +62,15 @@ let package = Package(
         .executableTarget(name: "BonView", dependencies: ["BonDriver", "TSCore", "MediaCore", "ChannelScan", "SettingsSync"],
                           path: "macOS/BonView"),
         .executableTarget(name: "bdpcat", dependencies: ["BonDriver", "TSCore", "ChannelScan"]),
+        // Read-only MCP server (stdio) over the programme guide and channel list the app saved.
+        .target(name: "GuideMCP", dependencies: ["TSCore", "ChannelScan"]),
+        .executableTarget(name: "bonview-mcp", dependencies: ["GuideMCP"]),
         .testTarget(name: "BonDriverTests", dependencies: ["BonDriver"]),
         .testTarget(name: "TSCoreTests", dependencies: ["TSCore"]),
         .testTarget(name: "MediaCoreTests", dependencies: ["MediaCore", "TSCore"]),
         .testTarget(name: "ChannelScanTests", dependencies: ["ChannelScan", "BonDriver", "TSCore"]),
         .testTarget(name: "SettingsSyncTests", dependencies: ["SettingsSync"]),
+        .testTarget(name: "GuideMCPTests", dependencies: ["GuideMCP", "TSCore", "ChannelScan"]),
     ] + iosFFmpegTargets,
     swiftLanguageModes: [.v5]
 )
