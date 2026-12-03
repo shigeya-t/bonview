@@ -156,8 +156,11 @@ extension EPGStore: Codable {
 /// schedule (tables 0x50–0x57 actual / 0x60–0x67 other) is complete.
 ///
 /// Each table holds 32 segments of 8 sections (3 hours each); a segment uses sections
-/// `segment × 8 … segment_last_section_number`. Past segments are sent as empty sections, so
-/// every segment up to `last_section_number` is expected.
+/// `segment × 8 … segment_last_section_number`. Every segment up to `last_section_number` is
+/// expected, except the past segments of the first table (0x50 / 0x60), which starts at 00:00
+/// JST of the current day: terrestrial broadcasts send them as empty sections, but BS / CS do not
+/// send them at all, so a BS service would never be complete (and a grab could never skip a BS
+/// channel, though every BS transponder carries the whole network's schedule).
 public struct EITScheduleProgress: Sendable {
     struct Table: Sendable {
         var version: UInt8
@@ -165,8 +168,9 @@ public struct EITScheduleProgress: Sendable {
         var segmentLast: [UInt8: UInt8] = [:]
         var received: Set<UInt8> = []
 
-        var isComplete: Bool {
-            for seg in 0...(Int(lastSection) / 8) {
+        /// `firstSegment`: segments before it are not required.
+        func isComplete(from firstSegment: Int) -> Bool {
+            for seg in 0...(Int(lastSection) / 8) where seg >= firstSegment {
                 guard let last = segmentLast[UInt8(seg)] else { return false }
                 let first = seg * 8
                 for n in first...max(first, Int(last)) where !received.contains(UInt8(n)) { return false }
@@ -179,10 +183,10 @@ public struct EITScheduleProgress: Sendable {
         var lastTableID: UInt8
         var tables: [UInt8: Table] = [:]
 
-        func isComplete(base: UInt8) -> Bool {
+        func isComplete(base: UInt8, currentSegment: Int) -> Bool {
             guard lastTableID >= base else { return false }
             for t in base...lastTableID {
-                guard let table = tables[t], table.isComplete else { return false }
+                guard let table = tables[t], table.isComplete(from: t == base ? currentSegment : 0) else { return false }
             }
             return true
         }
@@ -212,18 +216,26 @@ public struct EITScheduleProgress: Sendable {
         return new
     }
 
-    /// Whether the actual or the other schedule of the service is complete.
-    public func isComplete(_ key: EPGServiceKey) -> Bool {
+    /// The 3-hour segment of the first schedule table (from 00:00 JST of that day) that `date` is in.
+    static func segment(at date: Date) -> Int {
+        let seconds = (Int(date.timeIntervalSince1970.rounded(.down)) + 9 * 3600) % 86_400
+        return seconds / 10_800
+    }
+
+    /// Whether the actual or the other schedule of the service is complete. `now` (the broadcast
+    /// time) lets the first table's past segments go missing; without it every segment is needed.
+    public func isComplete(_ key: EPGServiceKey, now: Date? = nil) -> Bool {
         guard let g = groups[key] else { return false }
-        return g.contains { $0.value.isComplete(base: $0.key) }
+        let current = now.map(Self.segment(at:)) ?? 0
+        return g.contains { $0.value.isComplete(base: $0.key, currentSegment: current) }
     }
 
     /// `originalNetworkID` nil matches any network.
-    public func isComplete(originalNetworkID: UInt16?, transportStreamID: UInt16, serviceID: UInt16) -> Bool {
+    public func isComplete(originalNetworkID: UInt16?, transportStreamID: UInt16, serviceID: UInt16, now: Date? = nil) -> Bool {
         if let onid = originalNetworkID {
-            return isComplete(EPGServiceKey(originalNetworkID: onid, transportStreamID: transportStreamID, serviceID: serviceID))
+            return isComplete(EPGServiceKey(originalNetworkID: onid, transportStreamID: transportStreamID, serviceID: serviceID), now: now)
         }
-        return groups.keys.contains { $0.transportStreamID == transportStreamID && $0.serviceID == serviceID && isComplete($0) }
+        return groups.keys.contains { $0.transportStreamID == transportStreamID && $0.serviceID == serviceID && isComplete($0, now: now) }
     }
 }
 
@@ -318,8 +330,10 @@ public final class EPGCollector: @unchecked Sendable {
     /// `ProcessInfo.systemUptime` seconds (unaffected by clock changes).
     public var lastNewScheduleSection: TimeInterval? { locked { _lastNewSchedule } }
 
+    /// Judged at the broadcast time (TOT) when one was received, so past segments the broadcaster
+    /// no longer sends are not waited for.
     public func isComplete(originalNetworkID: UInt16?, transportStreamID: UInt16, serviceID: UInt16) -> Bool {
-        locked { progress.isComplete(originalNetworkID: originalNetworkID, transportStreamID: transportStreamID, serviceID: serviceID) }
+        locked { progress.isComplete(originalNetworkID: originalNetworkID, transportStreamID: transportStreamID, serviceID: serviceID, now: _time) }
     }
 
     private func locked<T>(_ body: () -> T) -> T {
