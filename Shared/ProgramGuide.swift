@@ -14,8 +14,37 @@ struct EPGGrabProgress: Equatable {
     var finished = false
     var cancelled = false
     var error: String?
+    /// A problem with another BonDriver (another band); unlike `error` it does not stop automatic grabs.
+    var warning: String?
 
     var isRunning: Bool { !finished }
+}
+
+/// Cancellation of a grab that walks several BonDrivers one after another.
+final class EPGGrabSession: @unchecked Sendable {
+    private let lock = NSLock()
+    private var cancelled = false
+    private var current: EPGGrabber?
+
+    /// Make `grabber` the one `cancel` stops; false if the session was cancelled already.
+    func begin(_ grabber: EPGGrabber) -> Bool {
+        lock.lock(); defer { lock.unlock() }
+        current = grabber
+        return !cancelled
+    }
+
+    func cancel() {
+        lock.lock()
+        cancelled = true
+        let g = current
+        lock.unlock()
+        g?.cancel()
+    }
+
+    var isCancelled: Bool {
+        lock.lock(); defer { lock.unlock() }
+        return cancelled
+    }
 }
 
 /// Programme guide: background acquisition on a second BonDriver connection, persistence and
@@ -49,9 +78,22 @@ extension AppModel {
     /// Physical channels to visit: those of the visible channel list entries, in list order,
     /// each limited to its visible services (hidden sub-channels often carry no schedule).
     private func epgChannels() -> [ScannedChannel] {
+        Self.epgChannels(visibleEntries)
+    }
+
+    /// The same for a profile that is not current, from its saved scan and channel list settings.
+    private static func epgChannels(profile id: UUID) -> [ScannedChannel] {
+        let scan = Preferences.scanResult(for: id)
+        let hidden = Preferences.hiddenEntries(for: id)
+        let all = scan.flatMap { ch in ch.services.filter(\.isViewable).map { ScannedEntry(channel: ch, service: $0) } }
+        let entries = ChannelListOrder.sorted(all, order: Preferences.channelOrder(for: id), id: \.id)
+        return epgChannels(entries.filter { !hidden.contains($0.id) })
+    }
+
+    private static func epgChannels(_ entries: [ScannedEntry]) -> [ScannedChannel] {
         var order: [String] = []
         var byID: [String: ScannedChannel] = [:]
-        for e in visibleEntries {
+        for e in entries {
             if byID[e.channel.id] == nil {
                 order.append(e.channel.id)
                 var ch = e.channel
@@ -63,74 +105,146 @@ extension AppModel {
         return order.compactMap { byID[$0] }
     }
 
-    /// Open a second connection to the server and walk every channel collecting EIT schedule.
-    /// Viewing continues on the main connection. The background connection asks for the lowest
-    /// channel-lock priority so it never takes the tuner away from a viewer.
-    func startEPGGrab() {
-        guard let profile = currentProfile, state == .connected, !isGrabbingEPG, !isScanning else { return }
-        let channels = epgChannels()
-        guard !channels.isEmpty else {
-            epgGrab = EPGGrabProgress(finished: true, error: "チャンネルスキャンを行ってください")
+    /// One BonDriver to walk in a grab: the current profile, then other profiles (other
+    /// BonDrivers, usually on the same server) for the bands the current one does not receive.
+    private struct EPGGrabJob {
+        var profile: ServerProfile
+        var channels: [ScannedChannel]
+        var isCurrent: Bool
+    }
+
+    private struct EPGGrabResult {
+        var failure: String?
+        var cancelled = false
+        /// Every channel was refused because another client holds the tuner.
+        var allLocked = false
+    }
+
+    /// `dueOnly`: only BonDrivers whose last full grab is older than `epgAutoGrabInterval`.
+    private func epgGrabJobs(dueOnly: Bool) -> [EPGGrabJob] {
+        guard let profile = currentProfile else { return [] }
+        let now = Date()
+        func due(_ last: Date?) -> Bool {
+            !dueOnly || now.timeIntervalSince(last ?? .distantPast) > Self.epgAutoGrabInterval
+        }
+        let current = epgChannels()
+        var jobs: [EPGGrabJob] = []
+        if !current.isEmpty, due(epgLastGrab) {
+            jobs.append(EPGGrabJob(profile: profile, channels: current, isCurrent: true))
+        }
+        // Other BonDrivers of the same server first.
+        let others = profiles.filter { $0.id != profile.id && $0.address == profile.address }
+            + profiles.filter { $0.id != profile.id && $0.address != profile.address }
+        let candidates = others.map { (id: $0.id, channels: Self.epgChannels(profile: $0.id)) }
+        for (id, channels) in EPGGrabPlan.otherBands(current: current, candidates: candidates) {
+            guard let p = others.first(where: { $0.id == id }), due(Preferences.epgLastGrab(for: id)) else { continue }
+            jobs.append(EPGGrabJob(profile: p, channels: channels, isCurrent: false))
+        }
+        return jobs
+    }
+
+    /// Open a second connection to the server and walk every channel collecting EIT schedule,
+    /// then do the same with the other profiles' BonDrivers for bands the current one does not
+    /// receive (their guides go to their own files). Viewing continues on the main connection.
+    /// The background connections ask for the lowest channel-lock priority so they never take
+    /// the tuner away from a viewer.
+    func startEPGGrab(dueOnly: Bool = false) {
+        guard currentProfile != nil, state == .connected, !isGrabbingEPG, !isScanning else { return }
+        let jobs = epgGrabJobs(dueOnly: dueOnly)
+        guard !jobs.isEmpty else {
+            if !dueOnly {
+                epgGrab = EPGGrabProgress(finished: true, error: "チャンネルスキャンを行ってください")
+            }
             return
         }
-        var background = profile
-        background.config.channelLock = 0
-        let grabber = EPGGrabber()
-        epgGrabber = grabber
-        epgGrab = EPGGrabProgress(total: channels.count, current: "接続中…")
+        let session = EPGGrabSession()
+        epgGrabber = session
+        let total = jobs.reduce(0) { $0 + $1.channels.count }
+        epgGrab = EPGGrabProgress(total: total, current: "接続中…")
         epgGeneration += 1
         let gen = epgGeneration
         epgQueue.async { [weak self] in
-            var failure: String?
-            // A lost connection stops the grab like a cancel, but is reported as an error.
-            let connectionError = OSAllocatedUnfairLock<String?>(initialState: nil)
-            do {
-                let d = try background.makeDriver()
-                defer { d.release() }
-                d.tsHandler = { grabber.feed($0) }
-                d.errorHandler = { e in
-                    connectionError.withLock { $0 = $0 ?? e.description }
-                    grabber.cancel()
-                }
-                try d.openTuner()
-                try grabber.grab(d, channels: channels) { ev in
-                    DispatchQueue.main.async { self?.handleGrabEvent(ev, generation: gen) }
-                }
-            } catch {
-                failure = String(describing: error)
+            var results: [EPGGrabResult] = []
+            var offset = 0
+            for job in jobs {
+                if session.isCancelled { break }
+                let base = offset
+                results.append(Self.runEPGGrab(job, session: session) { ev in
+                    DispatchQueue.main.async {
+                        self?.handleGrabEvent(ev, profile: job.isCurrent ? nil : job.profile.id, offset: base, generation: gen)
+                    }
+                })
+                offset += job.channels.count
             }
-            if let lost = connectionError.withLock({ $0 }) { failure = failure ?? lost }
-            let cancelled = grabber.isCancelled && failure == nil
-            DispatchQueue.main.async {
-                guard let self, self.epgGeneration == gen else { return }
-                self.epgGrabber = nil
-                self.epgGrabTSID = nil
-                guard var p = self.epgGrab else { return }
-                p.finished = true
-                p.index = p.total
-                p.current = ""
-                p.cancelled = cancelled
-                if let failure {
-                    p.error = failure
-                } else if p.lockedChannels > 0 && p.lockedChannels == p.total {
-                    p.error = "空きチューナーがないため、チャンネルを切り替えられませんでした"
-                }
-                self.epgGrab = p
-                if failure == nil && !cancelled && p.error == nil, let id = self.epgProfileID {
-                    self.epgLastGrab = Date()
-                    Preferences.setEPGLastGrab(Date(), for: id)
-                }
-                self.saveEPG()
-            }
+            DispatchQueue.main.async { self?.finishEPGGrab(jobs: jobs, results: results, generation: gen) }
         }
     }
 
-    private func handleGrabEvent(_ ev: EPGGrabber.Event, generation gen: Int) {
+    /// Blocking: one BonDriver's grab on its own connection.
+    private static func runEPGGrab(_ job: EPGGrabJob, session: EPGGrabSession,
+                                   onEvent: (EPGGrabber.Event) -> Void) -> EPGGrabResult {
+        var background = job.profile
+        background.config.channelLock = 0
+        let grabber = EPGGrabber()
+        guard session.begin(grabber) else { return EPGGrabResult(cancelled: true) }
+        var result = EPGGrabResult()
+        var locked = 0
+        // A lost connection stops the grab like a cancel, but is reported as an error.
+        let connectionError = OSAllocatedUnfairLock<String?>(initialState: nil)
+        do {
+            let d = try background.makeDriver()
+            defer { d.release() }
+            d.tsHandler = { grabber.feed($0) }
+            d.errorHandler = { e in
+                connectionError.withLock { $0 = $0 ?? e.description }
+                grabber.cancel()
+            }
+            try d.openTuner()
+            try grabber.grab(d, channels: job.channels) { ev in
+                if case .locked = ev { locked += 1 }
+                onEvent(ev)
+            }
+        } catch {
+            result.failure = String(describing: error)
+        }
+        if let lost = connectionError.withLock({ $0 }) { result.failure = result.failure ?? lost }
+        result.cancelled = grabber.isCancelled && result.failure == nil
+        result.allLocked = locked > 0 && locked == job.channels.count
+        return result
+    }
+
+    private func finishEPGGrab(jobs: [EPGGrabJob], results: [EPGGrabResult], generation gen: Int) {
+        guard epgGeneration == gen else { return }
+        epgGrabber = nil
+        epgGrabTSID = nil
+        flushOtherEPG()
+        guard var p = epgGrab else { return }
+        p.finished = true
+        p.index = p.total
+        p.current = ""
+        p.cancelled = results.contains { $0.cancelled }
+        let lockedMessage = "空きチューナーがないため、チャンネルを切り替えられませんでした"
+        for (job, r) in zip(jobs, results) {
+            let ok = r.failure == nil && !r.cancelled && !r.allLocked
+            if ok {
+                Preferences.setEPGLastGrab(Date(), for: job.profile.id)
+                if job.isCurrent { epgLastGrab = Date() }
+            } else if job.isCurrent {
+                if let f = r.failure { p.error = f } else if r.allLocked { p.error = lockedMessage }
+            } else if !r.cancelled {
+                // Not an error: automatic grabs of the current profile carry on.
+                p.warning = "\(job.profile.displayName): \(r.failure ?? lockedMessage)"
+            }
+        }
+        epgGrab = p
+        saveEPG()
+    }
+
+    private func handleGrabEvent(_ ev: EPGGrabber.Event, profile: UUID?, offset: Int, generation gen: Int) {
         guard epgGeneration == gen, var p = epgGrab else { return }
         switch ev {
-        case .started(let ch, let i, let total):
-            p.index = i
-            p.total = total
+        case .started(let ch, let i, _):
+            p.index = offset + i
             p.current = ch.services.first?.displayName ?? ch.channelName
             epgGrabTSID = ch.transportStreamID
         case .skipped:
@@ -140,9 +254,28 @@ extension AppModel {
         case .finished(_, let complete):
             if complete { p.completeChannels += 1 }
         case .updates(let u):
-            queueEPG(u)
+            if let profile {
+                epgOtherPending[profile, default: EPGStore()].merge(u)
+            } else {
+                queueEPG(u)
+            }
         }
         epgGrab = p
+    }
+
+    /// Write what the grab collected for other profiles into their guide files.
+    func flushOtherEPG() {
+        let pending = epgOtherPending
+        epgOtherPending = [:]
+        epgOtherLastFlush = Date()
+        for (id, store) in pending where !store.isEmpty {
+            if id == epgProfileID {
+                // That profile became the current one meanwhile.
+                queueEPG(store)
+            } else if profiles.contains(where: { $0.id == id }) {
+                Self.mergeIntoEPGFile(store, for: id)
+            }
+        }
     }
 
     func cancelEPGGrab() {
@@ -151,6 +284,7 @@ extension AppModel {
             epgGeneration += 1
             epgGrabber = nil
             epgGrabTSID = nil
+            flushOtherEPG()
             if var p = epgGrab {
                 p.finished = true
                 p.cancelled = true
@@ -165,11 +299,15 @@ extension AppModel {
         publishEPG()
         checkTunerSharing()
         if epgDirty, Date().timeIntervalSince(epgLastSave) > 300 { saveEPG() }
-        // Automatic grabs: once per connection, then every few hours; not again after an error or a cancel.
-        if epgAutoGrab, state == .connected, !isGrabbingEPG, !isScanning, !scannedChannels.isEmpty,
+        if !epgOtherPending.isEmpty, Date().timeIntervalSince(epgOtherLastFlush) > 300 { flushOtherEPG() }
+        // Automatic grabs: once per connection, then every few hours per BonDriver (the current one
+        // and those of other bands); not again after an error or a cancel. Checked once a minute,
+        // as finding what is due reads the other profiles' saved scans.
+        if epgAutoGrab, state == .connected, !isGrabbingEPG, !isScanning,
            epgGrab.map({ $0.error == nil && !$0.cancelled }) ?? true,
-           Date().timeIntervalSince(epgLastGrab ?? .distantPast) > Self.epgAutoGrabInterval {
-            startEPGGrab()
+           Date().timeIntervalSince(epgLastAutoCheck) >= 60 {
+            epgLastAutoCheck = Date()
+            startEPGGrab(dueOnly: true)
         }
     }
 
@@ -211,6 +349,7 @@ extension AppModel {
     func loadEPG(_ profile: ServerProfile) {
         resetEPG(profile: profile.id)
         epgLastGrab = Preferences.epgLastGrab(for: profile.id)
+        epgLastAutoCheck = .distantPast
         epgLoaded = false
         let url = Preferences.epgURL(for: profile.id)
         let token = epgLoadToken
@@ -268,11 +407,29 @@ extension AppModel {
                 saved.merge(store)
                 store = saved
             }
-            store.prune(before: Date().addingTimeInterval(-3 * 3600))
-            guard let data = try? JSONEncoder().encode(store) else { return }
-            try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
-            try? data.write(to: url, options: .atomic)
+            Self.writeEPG(store, to: url)
         }
+    }
+
+    /// Add guide data to the saved guide of a profile that is not loaded.
+    static func mergeIntoEPGFile(_ updates: EPGStore, for profile: UUID) {
+        let url = Preferences.epgURL(for: profile)
+        epgFileQueue.async {
+            var store = updates
+            if case .loaded(var saved) = readEPG(url) {
+                saved.merge(updates)
+                store = saved
+            }
+            writeEPG(store, to: url)
+        }
+    }
+
+    private static func writeEPG(_ store: EPGStore, to url: URL) {
+        var store = store
+        store.prune(before: Date().addingTimeInterval(-3 * 3600))
+        guard let data = try? JSONEncoder().encode(store) else { return }
+        try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try? data.write(to: url, options: .atomic)
     }
 
     func clearEPG() {

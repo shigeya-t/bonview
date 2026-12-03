@@ -197,7 +197,12 @@ final class AppModel {
     var epgAutoGrab = Preferences.bool("epgAutoGrab", default: false) {
         didSet { Preferences.set(epgAutoGrab, forKey: "epgAutoGrab") }
     }
-    @ObservationIgnored var epgGrabber: EPGGrabber?
+    @ObservationIgnored var epgGrabber: EPGGrabSession?
+    /// Guide data the grab collected for other profiles (other bands), not yet in their files.
+    @ObservationIgnored var epgOtherPending: [UUID: EPGStore] = [:]
+    @ObservationIgnored var epgOtherLastFlush = Date()
+    /// Last check whether another band's guide is due for an automatic grab.
+    @ObservationIgnored var epgLastAutoCheck = Date.distantPast
     /// The profile whose guide `epg` holds (saved to that profile's file, whatever is current now).
     @ObservationIgnored var epgProfileID: UUID?
     /// False until the saved guide has been read and merged into `epg`: a save before then
@@ -337,6 +342,7 @@ final class AppModel {
             // ⌘Q does not close the window first (no disconnect → saveEPG): save the guide here and
             // wait for the file to be written before the process exits.
             self?.saveEPG()
+            self?.flushOtherEPG()
             Self.epgFileQueue.sync {}
         }
         #endif
