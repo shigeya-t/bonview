@@ -1,0 +1,201 @@
+import AppKit
+import ChannelScan
+import Foundation
+import TSCore
+
+/// `BonView --update-epg`: grab the programme guide without showing anything, then quit.
+///
+/// Runs before SwiftUI (and NSApplication) start, so there is no window, Dock icon or decoding;
+/// meant for launchd / cron. It walks the same BonDrivers as 番組表を取得 (the current profile,
+/// then other profiles for the bands it lacks) on connections with channel lock 0, and merges
+/// what it collects into the saved guide files.
+enum SilentEPGUpdate {
+    static let flag = "--update-epg"
+
+    enum ExitCode: Int32 {
+        case ok = 0
+        case failed = 1
+        case usage = 2
+        /// BonView is open, or another update is running.
+        case busy = 3
+    }
+
+    struct Options: Equatable {
+        var profile: String?
+        var dueOnly = false
+        var quiet = false
+        var help = false
+    }
+
+    struct UsageError: Error, Equatable {
+        var message: String
+    }
+
+    static let usage = """
+        使い方: BonView --update-epg [--profile <名前|UUID>] [--if-due] [--quiet]
+
+        画面を表示せずに番組表を取得して保存し、終了します。
+          --profile <名前|UUID>  取得の起点にする BonDriver (省略時は最後に使ったもの)
+          --if-due               前回の取得から 6 時間以上たった BonDriver だけ取得する
+          --quiet                進み具合を表示しない (エラーは表示します)
+
+        終了コード: 0 成功、1 失敗、2 引数の誤り、3 BonView の起動中または別の更新の実行中
+        """
+
+    /// Nil when the arguments do not ask for an update (start the app normally).
+    static func parse(_ args: [String]) -> Result<Options, UsageError>? {
+        guard args.contains(flag) else { return nil }
+        var o = Options()
+        var it = args.makeIterator()
+        while let a = it.next() {
+            switch a {
+            case flag: break
+            case "--profile":
+                guard let v = it.next(), !v.hasPrefix("--") else { return .failure(UsageError(message: "--profile に名前を指定してください")) }
+                o.profile = v
+            case "--if-due": o.dueOnly = true
+            case "--quiet", "-q": o.quiet = true
+            case "--help", "-h": o.help = true
+            default: return .failure(UsageError(message: "不明な引数: \(a)"))
+            }
+        }
+        return .success(o)
+    }
+
+    /// Runs the update and exits when the arguments ask for it; returns otherwise.
+    static func runIfRequested(_ arguments: [String] = CommandLine.arguments) {
+        guard let parsed = parse(Array(arguments.dropFirst())) else { return }
+        switch parsed {
+        case .failure(let e):
+            printError("\(e.message)\n\n\(usage)")
+            exit(ExitCode.usage.rawValue)
+        case .success(let o) where o.help:
+            print(usage)
+            exit(ExitCode.ok.rawValue)
+        case .success(let o):
+            let code = run(o)
+            UserDefaults.standard.synchronize()
+            exit(code.rawValue)
+        }
+    }
+
+    private static func run(_ o: Options) -> ExitCode {
+        func log(_ s: String) { if !o.quiet { printError(s) } }
+
+        // The app keeps the guide in memory and saves it over the file, and its own grab would
+        // compete for tuners: leave it to the running app.
+        if let id = Bundle.main.bundleIdentifier,
+           NSRunningApplication.runningApplications(withBundleIdentifier: id).contains(where: { $0.processIdentifier != getpid() }) {
+            printError("BonView が起動しているため番組表を更新しません (アプリの「番組表を取得」を使ってください)")
+            return .busy
+        }
+        guard let lock = UpdateLock() else {
+            printError("別の番組表の更新を実行中です")
+            return .busy
+        }
+        defer { lock.release() }
+
+        let profiles = Preferences.loadProfiles()
+        let base: ServerProfile?
+        if let name = o.profile {
+            base = profiles.first { $0.id.uuidString.caseInsensitiveCompare(name) == .orderedSame }
+                ?? profiles.first { $0.name == name || $0.displayName == name }
+        } else {
+            base = profiles.first { $0.id == Preferences.currentProfileID } ?? profiles.first
+        }
+        guard let base else {
+            printError(o.profile.map { "BonDriver「\($0)」が見つかりません" } ?? "BonDriver が登録されていません")
+            return .failed
+        }
+        let jobs = AppModel.epgGrabJobs(for: base, channels: AppModel.epgChannels(profile: base.id),
+                                        lastGrab: Preferences.epgLastGrab(for: base.id),
+                                        profiles: profiles, dueOnly: o.dueOnly)
+        guard !jobs.isEmpty else {
+            if o.dueOnly {
+                log("更新が必要な番組表はありません")
+                return .ok
+            }
+            printError("\(base.displayName): チャンネルスキャンを行ってください")
+            return .failed
+        }
+
+        // SIGINT / SIGTERM stop the grab; what was collected is still saved.
+        let session = EPGGrabSession()
+        let signalQueue = DispatchQueue(label: "bonview.update-epg.signals")
+        let sources = [SIGINT, SIGTERM].map { sig in
+            signal(sig, SIG_IGN)
+            let s = DispatchSource.makeSignalSource(signal: sig, queue: signalQueue)
+            s.setEventHandler { session.cancel() }
+            s.resume()
+            return s
+        }
+        defer { sources.forEach { $0.cancel() } }
+
+        var failed = false
+        for job in jobs {
+            if session.isCancelled { break }
+            log("\(job.profile.displayName): \(job.channels.count) チャンネル")
+            var pending = EPGStore()
+            func flush() {
+                guard !pending.isEmpty else { return }
+                AppModel.mergeIntoEPGFile(pending, for: job.profile.id)
+                pending = EPGStore()
+            }
+            let r = AppModel.runEPGGrab(job, session: session) { ev in
+                switch ev {
+                case .started(let ch, let i, let total):
+                    log("  [\(i + 1)/\(total)] \(ch.services.first?.displayName ?? ch.channelName)")
+                case .locked(let ch):
+                    log("  \(ch.channelName): 空きチューナーがないため選局できませんでした")
+                case .updates(let u):
+                    pending.merge(u)
+                case .finished:
+                    // Save per channel, so a grab stopped halfway keeps what it read.
+                    flush()
+                case .skipped:
+                    break
+                }
+            }
+            flush()
+            if r.failure == nil, !r.cancelled, !r.allLocked {
+                Preferences.setEPGLastGrab(Date(), for: job.profile.id)
+                log("\(job.profile.displayName): 完了")
+            } else if !r.cancelled {
+                failed = true
+                printError("\(job.profile.displayName): \(r.failure ?? "空きチューナーがないため、チャンネルを切り替えられませんでした")")
+            }
+        }
+        // Wait for the guide files to be written.
+        AppModel.epgFileQueue.sync {}
+        if session.isCancelled {
+            printError("番組表の取得を中止しました")
+            return .failed
+        }
+        return failed ? .failed : .ok
+    }
+
+    private static func printError(_ s: String) {
+        FileHandle.standardError.write(Data((s + "\n").utf8))
+    }
+
+    /// Exclusive lock so two updates (e.g. launchd and a manual run) don't share the tuners.
+    private final class UpdateLock {
+        private let fd: Int32
+
+        init?() {
+            let dir = URL.applicationSupportDirectory.appendingPathComponent("BonView/EPG")
+            try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+            fd = open(dir.appendingPathComponent(".update.lock").path, O_CREAT | O_RDWR, 0o644)
+            guard fd >= 0 else { return nil }
+            guard flock(fd, LOCK_EX | LOCK_NB) == 0 else {
+                close(fd)
+                return nil
+            }
+        }
+
+        func release() {
+            flock(fd, LOCK_UN)
+            close(fd)
+        }
+    }
+}

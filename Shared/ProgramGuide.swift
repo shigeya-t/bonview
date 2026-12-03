@@ -59,6 +59,7 @@ extension AppModel {
     func queueEPG(_ updates: EPGStore) {
         guard !updates.isEmpty else { return }
         epgPending.merge(updates)
+        epgUnsaved.merge(updates)
         epgDirty = true
     }
 
@@ -82,7 +83,7 @@ extension AppModel {
     }
 
     /// The same for a profile that is not current, from its saved scan and channel list settings.
-    private static func epgChannels(profile id: UUID) -> [ScannedChannel] {
+    static func epgChannels(profile id: UUID) -> [ScannedChannel] {
         let scan = Preferences.scanResult(for: id)
         let hidden = Preferences.hiddenEntries(for: id)
         let all = scan.flatMap { ch in ch.services.filter(\.isViewable).map { ScannedEntry(channel: ch, service: $0) } }
@@ -107,13 +108,13 @@ extension AppModel {
 
     /// One BonDriver to walk in a grab: the current profile, then other profiles (other
     /// BonDrivers, usually on the same server) for the bands the current one does not receive.
-    private struct EPGGrabJob {
+    struct EPGGrabJob {
         var profile: ServerProfile
         var channels: [ScannedChannel]
         var isCurrent: Bool
     }
 
-    private struct EPGGrabResult {
+    struct EPGGrabResult {
         var failure: String?
         var cancelled = false
         /// Every channel was refused because another client holds the tuner.
@@ -123,19 +124,25 @@ extension AppModel {
     /// `dueOnly`: only BonDrivers whose last full grab is older than `epgAutoGrabInterval`.
     private func epgGrabJobs(dueOnly: Bool) -> [EPGGrabJob] {
         guard let profile = currentProfile else { return [] }
-        let now = Date()
+        return Self.epgGrabJobs(for: profile, channels: epgChannels(), lastGrab: epgLastGrab,
+                                profiles: profiles, dueOnly: dueOnly)
+    }
+
+    /// The BonDrivers a grab based on `profile` (whose channels to visit are `channels`) walks:
+    /// that one, then other profiles for the bands it does not receive.
+    static func epgGrabJobs(for profile: ServerProfile, channels current: [ScannedChannel], lastGrab: Date?,
+                            profiles: [ServerProfile], dueOnly: Bool, now: Date = Date()) -> [EPGGrabJob] {
         func due(_ last: Date?) -> Bool {
-            !dueOnly || now.timeIntervalSince(last ?? .distantPast) > Self.epgAutoGrabInterval
+            !dueOnly || now.timeIntervalSince(last ?? .distantPast) > epgAutoGrabInterval
         }
-        let current = epgChannels()
         var jobs: [EPGGrabJob] = []
-        if !current.isEmpty, due(epgLastGrab) {
+        if !current.isEmpty, due(lastGrab) {
             jobs.append(EPGGrabJob(profile: profile, channels: current, isCurrent: true))
         }
         // Other BonDrivers of the same server first.
         let others = profiles.filter { $0.id != profile.id && $0.address == profile.address }
             + profiles.filter { $0.id != profile.id && $0.address != profile.address }
-        let candidates = others.map { (id: $0.id, channels: Self.epgChannels(profile: $0.id)) }
+        let candidates = others.map { (id: $0.id, channels: epgChannels(profile: $0.id)) }
         for (id, channels) in EPGGrabPlan.otherBands(current: current, candidates: candidates) {
             guard let p = others.first(where: { $0.id == id }), due(Preferences.epgLastGrab(for: id)) else { continue }
             jobs.append(EPGGrabJob(profile: p, channels: channels, isCurrent: false))
@@ -181,8 +188,8 @@ extension AppModel {
     }
 
     /// Blocking: one BonDriver's grab on its own connection.
-    private static func runEPGGrab(_ job: EPGGrabJob, session: EPGGrabSession,
-                                   onEvent: (EPGGrabber.Event) -> Void) -> EPGGrabResult {
+    static func runEPGGrab(_ job: EPGGrabJob, session: EPGGrabSession,
+                           onEvent: (EPGGrabber.Event) -> Void) -> EPGGrabResult {
         var background = job.profile
         background.config.channelLock = 0
         let grabber = EPGGrabber()
@@ -300,6 +307,10 @@ extension AppModel {
         checkTunerSharing()
         if epgDirty, Date().timeIntervalSince(epgLastSave) > 300 { saveEPG() }
         if !epgOtherPending.isEmpty, Date().timeIntervalSince(epgOtherLastFlush) > 300 { flushOtherEPG() }
+        if Date().timeIntervalSince(epgLastFileCheck) >= 60 {
+            epgLastFileCheck = Date()
+            reloadEPGIfChangedElsewhere()
+        }
         // Automatic grabs: once per connection, then every few hours per BonDriver (the current one
         // and those of other bands); not again after an error or a cancel. Checked once a minute,
         // as finding what is due reads the other profiles' saved scans.
@@ -331,11 +342,40 @@ extension AppModel {
     /// clear of the same file).
     static let epgFileQueue = DispatchQueue(label: "bonview.epg-files", qos: .utility)
 
+    /// Modification date of each guide file when this process last read or wrote it
+    /// (`epgFileQueue` only).
+    private static var epgFileDates: [URL: Date] = [:]
+
+    private static func modificationDate(_ url: URL) -> Date? {
+        // Not URL.resourceValues: those are cached on the URL.
+        (try? FileManager.default.attributesOfItem(atPath: url.path))?[.modificationDate] as? Date
+    }
+
+    /// Whether another process (`BonView --update-epg`) wrote `url` since this one last read or
+    /// wrote it (`epgFileQueue` only).
+    private static func changedElsewhere(_ url: URL) -> Bool {
+        guard let date = modificationDate(url) else { return false }
+        return epgFileDates[url] != date
+    }
+
+    /// Read-merge-write of a guide file, exclusive across processes (the app and `--update-epg`).
+    private static func withEPGFileLock<T>(_ body: () -> T) -> T {
+        let dir = URL.applicationSupportDirectory.appendingPathComponent("BonView/EPG")
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let fd = open(dir.appendingPathComponent(".write.lock").path, O_CREAT | O_RDWR, 0o644)
+        guard fd >= 0 else { return body() }
+        defer { close(fd) }
+        flock(fd, LOCK_EX)
+        defer { flock(fd, LOCK_UN) }
+        return body()
+    }
+
     /// Empty guide for `profile`, dropping a load in flight and what the viewing stream collected
     /// so far (it may belong to the previous profile).
     func resetEPG(profile: UUID?) {
         epg = EPGStore()
         epgPending = EPGStore()
+        epgUnsaved = EPGStore()
         epgDirty = false
         epgGrab = nil
         epgProfileID = profile
@@ -354,7 +394,7 @@ extension AppModel {
         let url = Preferences.epgURL(for: profile.id)
         let token = epgLoadToken
         Self.epgFileQueue.async { [weak self] in
-            let result = Self.readEPG(url)
+            let result = Self.withEPGFileLock { Self.readEPG(url) }
             if case .stale = result {
                 // Saved by an older text decoder (e.g. before gaiji support): drop it and re-grab.
                 try? FileManager.default.removeItem(at: url)
@@ -381,7 +421,10 @@ extension AppModel {
     }
 
     private static func readEPG(_ url: URL) -> EPGFile {
+        // Taken before reading: a write in between is seen as a change next time.
+        let date = modificationDate(url)
         guard let data = try? Data(contentsOf: url) else { return .none }
+        epgFileDates[url] = date
         do {
             var store = try JSONDecoder().decode(EPGStore.self, from: data)
             store.prune(before: Date().addingTimeInterval(-3 * 3600))
@@ -398,29 +441,61 @@ extension AppModel {
         publishEPG(force: true)
         epgDirty = false
         epgLastSave = Date()
-        var store = epg
-        let mergeIntoFile = !epgLoaded
+        let store = epg
+        let unsaved = epgUnsaved
+        epgUnsaved = EPGStore()
+        let loaded = epgLoaded
         let url = Preferences.epgURL(for: id)
-        Self.epgFileQueue.async {
-            if mergeIntoFile, case .loaded(var saved) = Self.readEPG(url) {
-                // The saved guide was not loaded yet (disconnected right after connecting).
-                saved.merge(store)
-                store = saved
+        let token = epgLoadToken
+        Self.epgFileQueue.async { [weak self] in
+            let merged: EPGStore? = Self.withEPGFileLock {
+                // Not loaded yet (disconnected right after connecting), or written by
+                // `--update-epg` since: keep what is on disk and add what this window collected.
+                if !loaded || Self.changedElsewhere(url), case .loaded(var saved) = Self.readEPG(url) {
+                    saved.merge(loaded ? unsaved : store)
+                    Self.writeEPG(saved, to: url)
+                    return loaded ? saved : nil
+                }
+                Self.writeEPG(store, to: url)
+                return nil
             }
-            Self.writeEPG(store, to: url)
+            guard let merged else { return }
+            DispatchQueue.main.async { self?.adoptSavedEPG(merged, token: token) }
         }
+    }
+
+    /// Pick up guide data `BonView --update-epg` saved while the app is open.
+    func reloadEPGIfChangedElsewhere() {
+        guard epgLoaded, let id = epgProfileID else { return }
+        let url = Preferences.epgURL(for: id)
+        let token = epgLoadToken
+        Self.epgFileQueue.async { [weak self] in
+            guard Self.changedElsewhere(url),
+                  case .loaded(let saved) = Self.withEPGFileLock({ Self.readEPG(url) }) else { return }
+            DispatchQueue.main.async { self?.adoptSavedEPG(saved, token: token) }
+        }
+    }
+
+    /// Replace `epg` with the saved guide plus what was collected since the last save.
+    private func adoptSavedEPG(_ saved: EPGStore, token: Int) {
+        guard epgLoadToken == token else { return }
+        var store = saved
+        store.merge(epgUnsaved)
+        epg = store
     }
 
     /// Add guide data to the saved guide of a profile that is not loaded.
     static func mergeIntoEPGFile(_ updates: EPGStore, for profile: UUID) {
         let url = Preferences.epgURL(for: profile)
         epgFileQueue.async {
-            var store = updates
-            if case .loaded(var saved) = readEPG(url) {
-                saved.merge(updates)
-                store = saved
+            withEPGFileLock {
+                var store = updates
+                if case .loaded(var saved) = readEPG(url) {
+                    saved.merge(updates)
+                    store = saved
+                }
+                writeEPG(store, to: url)
             }
-            writeEPG(store, to: url)
         }
     }
 
@@ -430,6 +505,7 @@ extension AppModel {
         guard let data = try? JSONEncoder().encode(store) else { return }
         try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
         try? data.write(to: url, options: .atomic)
+        epgFileDates[url] = modificationDate(url)
     }
 
     func clearEPG() {
