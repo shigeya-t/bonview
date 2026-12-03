@@ -4,6 +4,14 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 @main
+enum BonViewMain {
+    static func main() {
+        // `--update-epg`: grab the programme guide without any UI, then exit.
+        SilentEPGUpdate.runIfRequested()
+        BonViewApp.main()
+    }
+}
+
 struct BonViewApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var delegate
     @State private var model: AppModel

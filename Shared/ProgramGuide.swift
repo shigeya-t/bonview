@@ -82,7 +82,7 @@ extension AppModel {
     }
 
     /// The same for a profile that is not current, from its saved scan and channel list settings.
-    private static func epgChannels(profile id: UUID) -> [ScannedChannel] {
+    static func epgChannels(profile id: UUID) -> [ScannedChannel] {
         let scan = Preferences.scanResult(for: id)
         let hidden = Preferences.hiddenEntries(for: id)
         let all = scan.flatMap { ch in ch.services.filter(\.isViewable).map { ScannedEntry(channel: ch, service: $0) } }
@@ -107,13 +107,13 @@ extension AppModel {
 
     /// One BonDriver to walk in a grab: the current profile, then other profiles (other
     /// BonDrivers, usually on the same server) for the bands the current one does not receive.
-    private struct EPGGrabJob {
+    struct EPGGrabJob {
         var profile: ServerProfile
         var channels: [ScannedChannel]
         var isCurrent: Bool
     }
 
-    private struct EPGGrabResult {
+    struct EPGGrabResult {
         var failure: String?
         var cancelled = false
         /// Every channel was refused because another client holds the tuner.
@@ -123,19 +123,25 @@ extension AppModel {
     /// `dueOnly`: only BonDrivers whose last full grab is older than `epgAutoGrabInterval`.
     private func epgGrabJobs(dueOnly: Bool) -> [EPGGrabJob] {
         guard let profile = currentProfile else { return [] }
-        let now = Date()
+        return Self.epgGrabJobs(for: profile, channels: epgChannels(), lastGrab: epgLastGrab,
+                                profiles: profiles, dueOnly: dueOnly)
+    }
+
+    /// The BonDrivers a grab based on `profile` (whose channels to visit are `channels`) walks:
+    /// that one, then other profiles for the bands it does not receive.
+    static func epgGrabJobs(for profile: ServerProfile, channels current: [ScannedChannel], lastGrab: Date?,
+                            profiles: [ServerProfile], dueOnly: Bool, now: Date = Date()) -> [EPGGrabJob] {
         func due(_ last: Date?) -> Bool {
-            !dueOnly || now.timeIntervalSince(last ?? .distantPast) > Self.epgAutoGrabInterval
+            !dueOnly || now.timeIntervalSince(last ?? .distantPast) > epgAutoGrabInterval
         }
-        let current = epgChannels()
         var jobs: [EPGGrabJob] = []
-        if !current.isEmpty, due(epgLastGrab) {
+        if !current.isEmpty, due(lastGrab) {
             jobs.append(EPGGrabJob(profile: profile, channels: current, isCurrent: true))
         }
         // Other BonDrivers of the same server first.
         let others = profiles.filter { $0.id != profile.id && $0.address == profile.address }
             + profiles.filter { $0.id != profile.id && $0.address != profile.address }
-        let candidates = others.map { (id: $0.id, channels: Self.epgChannels(profile: $0.id)) }
+        let candidates = others.map { (id: $0.id, channels: epgChannels(profile: $0.id)) }
         for (id, channels) in EPGGrabPlan.otherBands(current: current, candidates: candidates) {
             guard let p = others.first(where: { $0.id == id }), due(Preferences.epgLastGrab(for: id)) else { continue }
             jobs.append(EPGGrabJob(profile: p, channels: channels, isCurrent: false))
@@ -181,8 +187,8 @@ extension AppModel {
     }
 
     /// Blocking: one BonDriver's grab on its own connection.
-    private static func runEPGGrab(_ job: EPGGrabJob, session: EPGGrabSession,
-                                   onEvent: (EPGGrabber.Event) -> Void) -> EPGGrabResult {
+    static func runEPGGrab(_ job: EPGGrabJob, session: EPGGrabSession,
+                           onEvent: (EPGGrabber.Event) -> Void) -> EPGGrabResult {
         var background = job.profile
         background.config.channelLock = 0
         let grabber = EPGGrabber()

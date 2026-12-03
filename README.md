@@ -50,6 +50,7 @@ flowchart LR
 - [BonView の設定](#bonview-の設定)
 - [使い方](#使い方)
 - [コマンドラインツール bdpcat](#コマンドラインツール-bdpcat)
+- [番組表のサイレント更新](#番組表のサイレント更新)
 - [番組表の MCP サーバー](#番組表の-mcp-サーバー)
 - [チューナーなしで試す](#チューナーなしで試す)
 - [トラブルシューティング](#トラブルシューティング)
@@ -79,6 +80,7 @@ flowchart LR
   - EIT（番組配列情報）から最大 8 日分の番組表を表示します（表示 > 番組表、⌘E）。ジャンル別の色分け、番組の詳細（出演者など）、クリックで選局ができます。
   - 「番組表を取得」で、BonDriver サーバーに視聴とは別の接続を開き、チャンネルを順に切り替えながら全局の番組表を取得します。視聴は中断しません。空きチューナーが 1 つ必要です（取得側はチャンネルロック 0 で接続します）。視聴中のチューナーが使われたことを検出した場合は取得を中止し、元のチャンネルに戻します。
   - 視聴中のチャンネルの番組表は、チューナーが 1 つでも自動で集めます。設定で「自動取得」を有効にすると、接続中 6 時間ごとに取得します。データはプロファイルごとに `~/Library/Application Support/BonView/EPG/` に保存します。
+  - `BonView --update-epg` で、画面を表示せずに番組表だけを更新できます。launchd で定期的に実行すれば、BonView を開いていなくても番組表を新しく保てます（[詳しく](#番組表のサイレント更新)）。
 - **HaijinW 版 BonDriverProxyEx のサーバー側スクランブル解除（B25）に対応**
   - 解除を要求するフラグを送ります。詳しくは [B25 について](#bondriverproxyex-を使う場合推奨) を参照してください。
 - **TS ファイルの再生**
@@ -346,6 +348,58 @@ swift run bdpcat --tunnel -a 192.168.0.10 -d PT-T --list                # BonDri
 | `--space S --channel C` | 選局 |
 | `-t SEC` / `-o FILE\|-` / `--info` | 受信時間 / 出力先 / 終了時にサービス・エラー数を表示 |
 
+## 番組表のサイレント更新
+
+`--update-epg` を付けて起動すると、BonView はウィンドウも Dock のアイコンも出さずに番組表を取得して保存し、終了します。映像や音声はデコードしません。
+
+```bash
+/Applications/BonView.app/Contents/MacOS/BonView --update-epg
+```
+
+- 取得するのは「番組表を取得」と同じ範囲です。最後に使った BonDriver の全チャンネル（非表示のチャンネルを除く）と、それが受信しないバンド（BS / CS など）の別の BonDriver を回ります。先にアプリでチャンネルスキャンをしておいてください。
+- サーバーにはチャンネルロック 0 で接続するので、ほかのクライアントが視聴中のチューナーは奪いません（空きチューナーがなければそのチャンネルは取得できません）。
+- 保存した番組表は、次に BonView を開いたときや [MCP サーバー](#番組表の-mcp-サーバー) から使えます。
+- BonView が起動しているときは何もせずに終了します（アプリの「番組表を取得」や自動取得を使ってください）。
+
+| オプション | 内容 |
+|---|---|
+| `--profile <名前\|UUID>` | 取得の起点にする BonDriver（省略時は最後に使ったもの） |
+| `--if-due` | 前回の取得から 6 時間以上たった BonDriver だけを取得する（頻繁に実行するとき向け） |
+| `--quiet` | 進み具合を表示しない（エラーは標準エラー出力に表示します） |
+
+終了コードは 0（成功・更新不要）、1（接続できないなどの失敗、または中止）、2（引数の誤り）、3（BonView の起動中、または別の更新を実行中）です。`Ctrl-C` や `SIGTERM` で止めた場合も、それまでに取得した分は保存します。
+
+### launchd で定期的に実行する
+
+たとえば次の内容を `~/Library/LaunchAgents/io.github.shigeya-t.BonView.update-epg.plist` に保存すると、1 時間ごとに確認し、前回から 6 時間以上たっていれば取得します。
+
+```xml
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key>
+  <string>io.github.shigeya-t.BonView.update-epg</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>/Applications/BonView.app/Contents/MacOS/BonView</string>
+    <string>--update-epg</string>
+    <string>--if-due</string>
+  </array>
+  <key>StartInterval</key>
+  <integer>3600</integer>
+  <key>StandardErrorPath</key>
+  <string>/tmp/bonview-update-epg.log</string>
+</dict>
+</plist>
+```
+
+```bash
+launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/io.github.shigeya-t.BonView.update-epg.plist
+```
+
+やめるときは `launchctl bootout gui/$(id -u)/io.github.shigeya-t.BonView.update-epg` を実行して plist を削除します。
+
 ## 番組表の MCP サーバー
 
 `BonView.app/Contents/MacOS/bonview-mcp` は、BonView が保存した番組表を [MCP](https://modelcontextprotocol.io/)（Model Context Protocol）で提供するサーバーです。Claude などの MCP クライアントに登録すると、「今夜のドラマは？」「来週の◯◯の放送予定は？」のように番組表について質問できます。
@@ -374,7 +428,7 @@ Claude Desktop などでは、設定ファイル（`claude_desktop_config.json` 
 | `get_program` | 番組の詳細（出演者などの詳細情報、ジャンル、音声） |
 
 - 読み取り専用です。アプリの設定（サーバー名・チャンネルスキャン結果・並び順）と `~/Library/Application Support/BonView/EPG/` の番組表を読むだけで、ネットワークには接続せず、サーバーのアドレスも返しません。
-- 番組表は BonView が放送から取得したものです。BonView で接続して番組表を取得しておいてください（アプリは数分ごとに保存します）。
+- 番組表は BonView が放送から取得したものです。BonView で接続して番組表を取得しておいてください（アプリは数分ごとに保存します）。BonView を開かずに更新するには [サイレント更新](#番組表のサイレント更新) を使います。
 - ソースからは `swift run bonview-mcp` でも起動できます（`--epg-dir`、`--defaults-domain` で読み込み先を変更できます）。
 
 ## チューナーなしで試す

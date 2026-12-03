@@ -18,7 +18,7 @@ public final class MCPServer {
     static let instructions = """
     BonView (日本のデジタル放送ビューアー) が保存した番組表 (EPG) を参照するツールです。時刻は日本時間 (JST)。
     まず whats_on (放送中の番組) か search_programs (キーワード検索) を使い、詳細は get_program で取得してください。
-    データは BonView が放送から取得して保存したもので、BonView を起動していないと更新されません。
+    データは BonView が放送から取得して保存したもので、BonView を起動している間か、BonView --update-epg (画面を表示しない更新) を実行したときに更新されます。
     """
 
     /// Handle one line; returns the response line (nil for notifications and responses).
