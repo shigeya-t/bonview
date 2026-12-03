@@ -17,6 +17,12 @@ public final class EPGGrabber: @unchecked Sendable {
         public var noDataTimeout: Double = 12
         /// How often collected events are handed out while a channel is being read.
         public var updateInterval: Double = 3
+        /// While the satellite logo carousel is arriving (a burst during a download period, see
+        /// `LogoCarousel.swift`), stay on the channel until its logo modules are complete or no
+        /// carousel section arrived for `carouselStallTimeout`, at most `carouselExtraTime`
+        /// beyond the usual limits.
+        public var carouselStallTimeout: Double = 30
+        public var carouselExtraTime: Double = 300
 
         public init() {}
     }
@@ -31,6 +37,8 @@ public final class EPGGrabber: @unchecked Sendable {
         case finished(ScannedChannel, complete: Bool)
         /// Events collected since the previous update.
         case updates(EPGStore)
+        /// Broadcaster logos (and service → logo assignments) received since the previous update.
+        case logos(LogoStore)
     }
 
     public let options: Options
@@ -82,22 +90,31 @@ public final class EPGGrabber: @unchecked Sendable {
             while !isCancelled {
                 usleep(200_000)
                 let now = ProcessInfo.processInfo.systemUptime
-                if isComplete(ch) { break }
-                if let last = collector.lastNewScheduleSection {
-                    if ProcessInfo.processInfo.systemUptime - last >= options.stallTimeout { break }
-                } else if now - start >= options.noDataTimeout {
-                    break
+                let receivingLogos = collector.isAssemblingCarousel
+                    && collector.lastCarouselSection.map { now - $0 < options.carouselStallTimeout } == true
+                    && now - start < options.channelTimeout + options.carouselExtraTime
+                if !receivingLogos {
+                    if isComplete(ch) { break }
+                    if let last = collector.lastNewScheduleSection {
+                        if now - last >= options.stallTimeout { break }
+                    } else if now - start >= options.noDataTimeout {
+                        break
+                    }
+                    if now - start >= options.channelTimeout { break }
                 }
-                if now - start >= options.channelTimeout { break }
                 if now - lastUpdate >= options.updateInterval {
                     lastUpdate = now
                     let u = collector.takeUpdates()
                     if !u.isEmpty { onEvent(.updates(u)) }
+                    let l = collector.takeLogoUpdates()
+                    if !l.isEmpty { onEvent(.logos(l)) }
                 }
             }
             collector.flush()
             let u = collector.takeUpdates()
             if !u.isEmpty { onEvent(.updates(u)) }
+            let l = collector.takeLogoUpdates()
+            if !l.isEmpty { onEvent(.logos(l)) }
             if isCancelled { return }
             onEvent(.finished(ch, complete: isComplete(ch)))
         }

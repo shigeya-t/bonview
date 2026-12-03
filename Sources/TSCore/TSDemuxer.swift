@@ -242,7 +242,7 @@ public final class TSDemuxer {
             for ts in n.transportStreams { nitStreams[ts.transportStreamID] = ts }
             applyNIT()
         case 0x42 where pid == Self.sdtPID:
-            guard let sdt = SDT(s), transportStreamID == nil || sdt.transportStreamID == transportStreamID else { return }
+            guard let sdt = SDT(s), sdt.tableID == 0x42, transportStreamID == nil || sdt.transportStreamID == transportStreamID else { return }
             originalNetworkID = sdt.originalNetworkID
             var changed = false
             for svc in sdt.services {

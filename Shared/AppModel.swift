@@ -3,6 +3,7 @@ import AppKit
 #endif
 import BonDriver
 import ChannelScan
+import CoreGraphics
 import Foundation
 import MediaCore
 import Observation
@@ -228,6 +229,14 @@ final class AppModel {
     /// TSID of the channel the background grab is reading (tuner sharing check).
     @ObservationIgnored var epgGrabTSID: UInt16?
 
+    // MARK: Broadcaster logos (see StationLogo.swift)
+    /// Logos received from any server (they are per network, not per profile).
+    var logos = LogoStore()
+    /// Received since the last write of the logo file.
+    @ObservationIgnored var logosUnsaved = LogoStore()
+    @ObservationIgnored var logoLastSync = Date()
+    @ObservationIgnored var logoImageCache: [Data: CGImage] = [:]
+
     // MARK: Audio / video options
     var volume: Double = Preferences.double("volume", default: 0.8) {
         didSet { player.presenter.volume = Float(volume); UserDefaults.standard.set(volume, forKey: "volume") }
@@ -340,6 +349,7 @@ final class AppModel {
         let player = self.player
         let passive = passiveEPG
         router.set { player.feed($0); passive.feed($0) }
+        syncLogos()
 
         #if os(macOS)
         NotificationCenter.default.addObserver(forName: NSApplication.willTerminateNotification, object: nil, queue: .main) { [weak self] _ in
@@ -348,6 +358,8 @@ final class AppModel {
             // wait for the file to be written before the process exits.
             self?.saveEPG()
             self?.flushOtherEPG()
+            self?.addLogos(self?.passiveEPG.takeLogoUpdates() ?? LogoStore())
+            self?.syncLogos()
             Self.epgFileQueue.sync {}
         }
         #endif

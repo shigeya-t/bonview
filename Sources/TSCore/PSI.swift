@@ -218,14 +218,19 @@ public struct SDT {
         public var name: String
         public var hasEITPresentFollowing: Bool
         public var freeCA: Bool
+        /// logo_transmission_descriptor (0xCF), see `Logo.swift`.
+        public var logo: LogoReference? = nil
     }
 
+    /// 0x42 actual, 0x46 other.
+    public var tableID: UInt8
     public var transportStreamID: UInt16
     public var originalNetworkID: UInt16
     public var services: [Service]
 
     public init?(_ s: [UInt8]) {
-        guard let h = SectionHeader(s), h.tableID == 0x42, s.count >= 15 else { return nil }
+        guard let h = SectionHeader(s), h.tableID == 0x42 || h.tableID == 0x46, s.count >= 15 else { return nil }
+        tableID = h.tableID
         transportStreamID = h.tableIDExtension
         originalNetworkID = s.u16(8)
         services = []
@@ -237,7 +242,9 @@ public struct SDT {
             let freeCA = s[i + 3] & 0x10 != 0
             let len = s.u12(i + 3)
             var svc = Service(serviceID: sid, serviceType: 0, providerName: "", name: "", hasEITPresentFollowing: pf, freeCA: freeCA)
-            for d in Descriptor.parse(s, from: i + 5, length: len) where d.tag == 0x48 {
+            for d in Descriptor.parse(s, from: i + 5, length: len) {
+                if d.tag == 0xCF { svc.logo = LogoReference(descriptor: d.data); continue }
+                guard d.tag == 0x48 else { continue }
                 let b = Array(d.data)
                 guard b.count >= 3 else { continue }
                 svc.serviceType = b[0]

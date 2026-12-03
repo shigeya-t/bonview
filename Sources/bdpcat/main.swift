@@ -12,10 +12,12 @@ import TSCore
 //   bdpcat ... -o - | ffplay -
 //   bdpcat -c BonDriver_Proxy.ini --scan [--space S]           (channel scan)
 //   bdpcat -c BonDriver_Proxy.ini --epg [--space S]            (scan, then read every channel's EIT schedule)
+//   bdpcat ... --space S --channel C -t 600 --logos dir          (save the broadcaster logos received as PNG)
 
 let usage = """
 usage: bdpcat [--tunnel] [-c conf] [-a address] [-p port] -d bondriver [--lock N] [--no-b25]
-              (--list | --scan [--space S] | --epg [--space S] | --space S --channel C [-t seconds] [-o file|-] [--info])
+              (--list | --scan [--space S] | --epg [--space S]
+               | --space S --channel C [-t seconds] [-o file|-] [--info] [--logos dir])
 """
 
 /// The open connection: released before every exit (a top-level `defer` does not run on `exit`).
@@ -59,6 +61,7 @@ var list = false, info = false, scan = false, epg = false
 var space: UInt32?, channel: UInt32?
 var seconds: Double = 0
 var output: String?
+var logoDir: String?
 /// Options given on the command line win over the configuration file.
 var overrides: [(inout ProxyConfig, inout TunnelConfig) -> Void] = []
 
@@ -87,6 +90,7 @@ while !args.isEmpty {
     case "--channel": channel = UInt32(next())
     case "-t": seconds = Double(next()) ?? 0
     case "-o": output = next()
+    case "--logos": logoDir = next()
     case "-h", "--help": print(usage); exit(0)
     default: fail(usage)
     }
@@ -161,7 +165,7 @@ if scan {
             switch ev {
             case .started(let ch, let i, let total): log("\r[\(i + 1)/\(total)] EPG \(ch.channelName)        ")
             case .updates(let u): store.merge(u)
-            case .skipped, .locked, .finished: break
+            case .skipped, .locked, .finished, .logos: break
             }
         }
     } catch { fail("\(error)") }
@@ -196,6 +200,7 @@ if let output {
 }
 
 let demux = TSDemuxer()
+let logoCollector = EPGCollector()
 let demuxQueue = DispatchQueue(label: "demux")
 let lock = NSLock()
 var total = 0
@@ -211,6 +216,7 @@ client.tsHandler = { data in
         }
     }
     if info { demuxQueue.async { demux.feed(data) } }
+    if logoDir != nil { logoCollector.feed(data) }
 }
 // Called on the receive thread: just flag it, the main loop releases and exits.
 client.errorHandler = { e in lock.lock(); stopReason = "\(e)"; lock.unlock() }
@@ -241,6 +247,21 @@ if info {
             print(String(format: "  SID %5d  %@  %@", s.serviceID, s.displayName, streams))
         }
         if let ev = demux.presentEvent { print("  現在: \(ev.title)") }
+    }
+}
+if let logoDir {
+    logoCollector.flush()
+    let logos = logoCollector.takeLogoUpdates()
+    try? FileManager.default.createDirectory(atPath: logoDir, withIntermediateDirectories: true)
+    for logo in logos.allLogos {
+        for image in logo.images {
+            let name = String(format: "%04X_%03X_type%d_v%d.png", logo.key.originalNetworkID, logo.key.logoID, image.type, image.version)
+            try? image.png.write(to: URL(fileURLWithPath: logoDir).appendingPathComponent(name))
+            print("logo \(name) (\(image.png.count) bytes)")
+        }
+    }
+    for svc in logos.allServices {
+        print(String(format: "service ONID 0x%04X SID %5d → logo 0x%03X", svc.key.originalNetworkID, svc.key.serviceID, svc.logoID))
     }
 }
 finish(0)

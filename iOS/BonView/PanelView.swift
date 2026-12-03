@@ -190,6 +190,9 @@ struct ChannelListView: View {
                 model.tune(e.tuningChannel, service: e.service.serviceID)
             } label: {
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    StationLogo(originalNetworkID: e.channel.originalNetworkID, serviceID: e.service.serviceID,
+                                height: 18, reserveSpace: true)
+                        .alignmentGuide(.firstTextBaseline) { $0.height * 0.8 }
                     if let n = e.numberText {
                         Text(n).monospacedDigit().foregroundStyle(.secondary)
                     }
@@ -350,6 +353,7 @@ private struct AudioCaptionView: View {
                             model.selectService(svc.serviceID)
                         } label: {
                             HStack {
+                                StationLogo(originalNetworkID: nil, serviceID: svc.serviceID, height: 20, reserveSpace: true)
                                 VStack(alignment: .leading) {
                                     Text(svc.displayName)
                                     Text(String(format: "SID %d%@", svc.serviceID, svc.isOneSeg ? " ・ワンセグ" : ""))

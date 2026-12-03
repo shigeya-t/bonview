@@ -260,6 +260,8 @@ extension AppModel {
             p.lockedChannels += 1
         case .finished(_, let complete):
             if complete { p.completeChannels += 1 }
+        case .logos(let l):
+            addLogos(l)
         case .updates(let u):
             if let profile {
                 epgOtherPending[profile, default: EPGStore()].merge(u)
@@ -303,6 +305,7 @@ extension AppModel {
     /// Called every second from the main timer.
     func epgTick() {
         queueEPG(passiveEPG.takeUpdates())
+        logoTick()
         publishEPG()
         checkTunerSharing()
         if epgDirty, Date().timeIntervalSince(epgLastSave) > 300 { saveEPG() }
@@ -346,7 +349,7 @@ extension AppModel {
     /// (`epgFileQueue` only).
     private static var epgFileDates: [URL: Date] = [:]
 
-    private static func modificationDate(_ url: URL) -> Date? {
+    static func modificationDate(_ url: URL) -> Date? {
         // Not URL.resourceValues: those are cached on the URL.
         (try? FileManager.default.attributesOfItem(atPath: url.path))?[.modificationDate] as? Date
     }
@@ -359,7 +362,7 @@ extension AppModel {
     }
 
     /// Read-merge-write of a guide file, exclusive across processes (the app and `--update-epg`).
-    private static func withEPGFileLock<T>(_ body: () -> T) -> T {
+    static func withEPGFileLock<T>(_ body: () -> T) -> T {
         let dir = URL.applicationSupportDirectory.appendingPathComponent("BonView/EPG")
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         let fd = open(dir.appendingPathComponent(".write.lock").path, O_CREAT | O_RDWR, 0o644)
@@ -383,6 +386,7 @@ extension AppModel {
         epgLoadToken += 1
         // Not just the stream state: sections seen before would otherwise be skipped as duplicates
         // and the cleared guide would not fill again from the channel being watched.
+        addLogos(passiveEPG.takeLogoUpdates())
         passiveEPG.resetAll()
     }
 
