@@ -241,7 +241,7 @@ public struct EITScheduleProgress: Sendable {
 
 // MARK: - Collector
 
-/// Collects EIT (p/f and schedule) and TOT from a TS. Thread-safe: `feed` may be called from
+/// Collects EIT (p/f and schedule), TOT and broadcaster logos (CDT, SDT logo descriptors) from a TS. Thread-safe: `feed` may be called from
 /// the driver's receive thread; parsing runs on a private serial queue. The results are behind a
 /// lock, so reading them (every second from the main thread) never waits for that queue.
 public final class EPGCollector: @unchecked Sendable {
@@ -251,13 +251,23 @@ public final class EPGCollector: @unchecked Sendable {
     private var sections: [UInt16: SectionAssembler] = [:]
     private var lastCC: [UInt16: UInt8] = [:]
     private var seen: [SectionID: UInt32] = [:]
+    /// PAT / PMT, to find the engineering service's logo carousel ESs (BS / CS logos).
+    private var pmtPIDs: [UInt16: UInt16] = [:] // PID → program number
+    private var carouselPIDsByProgram: [UInt16: Set<UInt16>] = [:]
+    private var carouselPIDs: Set<UInt16> = []
+    private var psiCRC: [UInt16: UInt32] = [:]
+    /// Kept across `resetStream`: a carousel burst may be read over several visits.
+    private var carousel = LogoCarouselAssembler()
     // Under `lock`.
     private let lock = NSLock()
     private var updates = EPGStore()
+    private var logoUpdates = LogoStore()
     private var progress = EITScheduleProgress()
     private var _actualTSID: UInt16?
     private var _time: Date?
     private var _lastNewSchedule: TimeInterval?
+    private var _lastCarouselSection: TimeInterval?
+    private var _carouselAssembling = false
 
     private struct SectionID: Hashable {
         var pid: UInt16, tableID: UInt8, serviceID: UInt16, tsid: UInt16, onid: UInt16, section: UInt8
@@ -265,7 +275,9 @@ public final class EPGCollector: @unchecked Sendable {
     /// Services seen on the H-EIT PID; their M-EIT / L-EIT copies are ignored.
     private var hEITServices: Set<EITServiceKey> = []
 
-    private static let pids: Set<UInt16> = [0x0012, 0x0026, 0x0027, 0x0014]
+    private static let pids: Set<UInt16> = [0x0012, 0x0026, 0x0027, 0x0014, sdtPID, cdtPID]
+    private static let sdtPID: UInt16 = 0x0011
+    private static let cdtPID: UInt16 = 0x0029
 
     public init() {}
 
@@ -281,20 +293,34 @@ public final class EPGCollector: @unchecked Sendable {
         return u
     }
 
+    /// Logos and service → logo assignments received since the last call.
+    public func takeLogoUpdates() -> LogoStore {
+        lock.lock(); defer { lock.unlock() }
+        let u = logoUpdates
+        logoUpdates = LogoStore()
+        return u
+    }
+
     /// Forget the packet/section state (after a channel change). Schedule progress is kept.
     public func resetStream() {
         lock.lock()
         _actualTSID = nil
         _lastNewSchedule = nil
+        _lastCarouselSection = nil
         lock.unlock()
         queue.async { [self] in
             splitter.reset()
             sections.removeAll()
             lastCC.removeAll()
+            pmtPIDs.removeAll()
+            carouselPIDsByProgram.removeAll()
+            carouselPIDs.removeAll()
+            psiCRC.removeAll()
             // Sections of the old stream processed before this point may have set these again.
             lock.lock()
             _actualTSID = nil
             _lastNewSchedule = nil
+            _lastCarouselSection = nil
             lock.unlock()
         }
     }
@@ -310,12 +336,20 @@ public final class EPGCollector: @unchecked Sendable {
             lastCC.removeAll()
             seen.removeAll()
             hEITServices.removeAll()
+            pmtPIDs.removeAll()
+            carouselPIDsByProgram.removeAll()
+            carouselPIDs.removeAll()
+            psiCRC.removeAll()
+            carousel = LogoCarouselAssembler()
             locked {
                 updates = EPGStore()
+                logoUpdates = LogoStore()
                 progress = EITScheduleProgress()
                 _actualTSID = nil
                 _time = nil
                 _lastNewSchedule = nil
+                _lastCarouselSection = nil
+                _carouselAssembling = false
             }
         }
     }
@@ -330,6 +364,12 @@ public final class EPGCollector: @unchecked Sendable {
     /// `ProcessInfo.systemUptime` seconds (unaffected by clock changes).
     public var lastNewScheduleSection: TimeInterval? { locked { _lastNewSchedule } }
 
+    /// When a section of the logo carousel (BS / CS logos, see `LogoCarousel.swift`) last arrived
+    /// (since `resetStream`), in `ProcessInfo.systemUptime` seconds.
+    public var lastCarouselSection: TimeInterval? { locked { _lastCarouselSection } }
+    /// Logo modules of the carousel have been announced or partly received but are not complete.
+    public var isAssemblingCarousel: Bool { locked { _carouselAssembling } }
+
     /// Judged at the broadcast time (TOT) when one was received, so past segments the broadcaster
     /// no longer sends are not waited for.
     public func isComplete(originalNetworkID: UInt16?, transportStreamID: UInt16, serviceID: UInt16) -> Bool {
@@ -343,7 +383,8 @@ public final class EPGCollector: @unchecked Sendable {
 
     private func process(_ data: Data) {
         splitter.split(data) { p in
-            guard !p.transportError, p.scramblingControl == 0, Self.pids.contains(p.pid), let payload = p.payload else { return }
+            guard !p.transportError, p.scramblingControl == 0, let payload = p.payload,
+                  Self.pids.contains(p.pid) || p.pid == 0 || pmtPIDs[p.pid] != nil || carouselPIDs.contains(p.pid) else { return }
             if let last = lastCC[p.pid], !p.discontinuityIndicator {
                 if last == p.continuityCounter { return } // duplicate packet: appending it twice breaks the section
                 if (last + 1) & 0x0F != p.continuityCounter { sections[p.pid]?.reset() }
@@ -359,6 +400,36 @@ public final class EPGCollector: @unchecked Sendable {
         switch s[0] {
         case 0x70, 0x73:
             if let t = TOT.time(s) { locked { _time = t } }
+        case 0x42 where pid == Self.sdtPID, 0x46 where pid == Self.sdtPID:
+            guard isNew(s, pid: pid), let sdt = SDT(s) else { return }
+            locked {
+                for svc in sdt.services {
+                    guard let logo = svc.logo else { continue }
+                    logoUpdates.setLogo(logo.logoID, originalNetworkID: sdt.originalNetworkID, serviceID: svc.serviceID)
+                }
+            }
+        case 0x00 where pid == 0:
+            guard isChangedPSI(s, pid: pid), let pat = PAT(s) else { return }
+            pmtPIDs = Dictionary(pat.programs.map { ($0.pmtPID, $0.programNumber) }, uniquingKeysWith: { a, _ in a })
+            let programs = Set(pat.programs.map(\.programNumber))
+            carouselPIDsByProgram = carouselPIDsByProgram.filter { programs.contains($0.key) }
+            carouselPIDs = carouselPIDsByProgram.values.reduce(into: []) { $0.formUnion($1) }
+        case 0x02:
+            guard let program = pmtPIDs[pid], isChangedPSI(s, pid: pid), let pmt = PMT(s), pmt.programNumber == program else { return }
+            let found = Set(pmt.streams.filter(LogoCarouselES.isLogoCarousel).map(\.pid))
+            carouselPIDsByProgram[program] = found.isEmpty ? nil : found
+            carouselPIDs = carouselPIDsByProgram.values.reduce(into: []) { $0.formUnion($1) }
+        case 0x3B where carouselPIDs.contains(pid), 0x3C where carouselPIDs.contains(pid):
+            let logos = carousel.push(s)
+            let assembling = carousel.isAssembling
+            locked {
+                _lastCarouselSection = ProcessInfo.processInfo.systemUptime
+                _carouselAssembling = assembling
+                for l in logos { logoUpdates.add(l.logo, version: l.version) }
+            }
+        case 0xC8 where pid == Self.cdtPID:
+            guard isNew(s, pid: pid), let logo = CDTLogo(s) else { return }
+            locked { _ = logoUpdates.add(logo) }
         case 0x4E...0x6F:
             // section_syntax_indicator: without it the CRC was not checked (see SectionHeader).
             guard s.count >= 18, s[1] & 0x80 != 0 else { return }
@@ -377,6 +448,27 @@ public final class EPGCollector: @unchecked Sendable {
         default:
             break
         }
+    }
+
+    /// PAT / PMT: false when the section is the same as last time on this PID.
+    private func isChangedPSI(_ s: [UInt8], pid: UInt16) -> Bool {
+        guard s.count >= 12 else { return false }
+        let crc = UInt32(s[s.count - 4]) << 24 | UInt32(s[s.count - 3]) << 16 | UInt32(s[s.count - 2]) << 8 | UInt32(s[s.count - 1])
+        if psiCRC[pid] == crc { return false }
+        psiCRC[pid] = crc
+        return true
+    }
+
+    /// SDT / CDT: false for a section already processed with the same CRC (they repeat every few
+    /// seconds; a CDT section holds a whole PNG).
+    private func isNew(_ s: [UInt8], pid: UInt16) -> Bool {
+        guard s.count >= 12, s[1] & 0x80 != 0 else { return false }
+        let crc = UInt32(s[s.count - 4]) << 24 | UInt32(s[s.count - 3]) << 16 | UInt32(s[s.count - 2]) << 8 | UInt32(s[s.count - 1])
+        // SDT: table_id_extension = TSID, ONID at 8. CDT: download_data_id, ONID at 8.
+        let id = SectionID(pid: pid, tableID: s[0], serviceID: 0, tsid: s.u16(3), onid: s.u16(8), section: s[6])
+        if seen[id] == crc { return false }
+        seen[id] = crc
+        return true
     }
 }
 

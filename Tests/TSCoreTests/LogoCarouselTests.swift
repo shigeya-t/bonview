@@ -1,0 +1,151 @@
+import Foundation
+import Testing
+@testable import TSCore
+
+enum CarouselBuilder {
+    static let downloadID: UInt32 = 0x6B0A_0400
+
+    static func u16(_ v: Int) -> [UInt8] { [UInt8(v >> 8 & 0xFF), UInt8(v & 0xFF)] }
+    static func u32(_ v: UInt32) -> [UInt8] { [UInt8(v >> 24), UInt8(v >> 16 & 0xFF), UInt8(v >> 8 & 0xFF), UInt8(v & 0xFF)] }
+
+    /// Logo module content: one logo per entry.
+    static func module(type: UInt8, logos: [(id: UInt16, services: [(UInt16, UInt16, UInt16)], png: [UInt8])]) -> [UInt8] {
+        var d: [UInt8] = [type] + u16(logos.count)
+        for l in logos {
+            d += [0xFE | UInt8(l.id >> 8), UInt8(l.id & 0xFF), UInt8(l.services.count)]
+            for (onid, tsid, sid) in l.services { d += u16(Int(onid)) + u16(Int(tsid)) + u16(Int(sid)) }
+            d += u16(l.png.count) + l.png
+        }
+        return d
+    }
+
+    static func dii(modules: [(id: UInt16, size: Int, version: UInt8, name: String, compressed: Bool)], blockSize: Int) -> [UInt8] {
+        var body: [UInt8] = u32(downloadID) + u16(blockSize) + [0, 0] + u32(0) + u32(10000)
+        body += u16(0) // compatibilityDescriptor
+        body += u16(modules.count)
+        for m in modules {
+            var info: [UInt8] = [0x02, UInt8(m.name.utf8.count)] + Array(m.name.utf8)
+            if m.compressed { info += [0xC2, 5, 0x00] + u32(UInt32(m.size)) }
+            body += u16(Int(m.id)) + u32(UInt32(m.size)) + [m.version, UInt8(info.count)] + info
+        }
+        body += u16(0) // privateData
+        let header: [UInt8] = [0x11, 0x03] + u16(0x1002) + u32(0x8000_0000) + [0xFF, 0] + u16(body.count)
+        return TSBuilder.section(tableID: 0x3B, ext: 0, body: header + body)
+    }
+
+    static func ddb(module: UInt16, version: UInt8, block: Int, data: ArraySlice<UInt8>) -> [UInt8] {
+        let body: [UInt8] = u16(Int(module)) + [version, 0xFF] + u16(block) + Array(data)
+        let header: [UInt8] = [0x11, 0x03] + u16(0x1003) + u32(downloadID) + [0xFF, 0] + u16(body.count)
+        return TSBuilder.section(tableID: 0x3C, ext: module, sectionNumber: UInt8(block & 0xFF), body: header + body)
+    }
+
+    static func blocks(module: UInt16, version: UInt8, content: [UInt8], blockSize: Int) -> [[UInt8]] {
+        stride(from: 0, to: content.count, by: blockSize).enumerated().map { n, off in
+            ddb(module: module, version: version, block: n, data: content[off..<min(off + blockSize, content.count)])
+        }
+    }
+
+    /// PAT with the engineering service (929) and its PMT with the BS logo ES (tag 0x79).
+    static func psi(esPID: UInt16) -> (pat: [UInt8], pmt: [UInt8], pmtPID: UInt16) {
+        let pmtPID: UInt16 = 0x0701
+        let pat = TSBuilder.section(tableID: 0x00, ext: 0x40F1, body: u16(929) + [0xE0 | UInt8(pmtPID >> 8), UInt8(pmtPID & 0xFF)])
+        let es: [UInt8] = [0x0D, 0xE0 | UInt8(esPID >> 8), UInt8(esPID & 0xFF), 0xF0, 3, 0x52, 1, 0x79]
+        let pmt = TSBuilder.section(tableID: 0x02, ext: 929, body: [0xFF, 0xFF, 0xF0, 0x00] + es)
+        return (pat, pmt, pmtPID)
+    }
+}
+
+@Suite struct LogoCarouselTests {
+    static let png = LogoBuilder.png(width: 64, height: 36, index: 1)
+
+    @Test func parsesLogoModule() throws {
+        let content = CarouselBuilder.module(type: 5, logos: [
+            (0x4A, [(4, 0x40F1, 211)], Self.png),
+            (0x18, [(6, 0x6020, 101), (7, 0x7040, 101)], Self.png),
+            (0x20, [(4, 0x40F1, 222)], Array(Self.png.prefix(60))), // placeholder-sized: left out
+        ])
+        let logos = CarouselLogo.parseModule(content)
+        #expect(logos.map(\.logoID) == [0x4A, 0x18])
+        #expect(logos[1].services.map(\.originalNetworkID) == [6, 7])
+        #expect(logos.allSatisfy { $0.logoType == 5 })
+
+        var store = LogoStore()
+        for l in logos { store.add(l, version: 3) }
+        #expect(store.image(originalNetworkID: 4, serviceID: 211)?.type == 5)
+        #expect(store.image(originalNetworkID: 7, serviceID: 101)?.version == 3)
+        #expect(store.image(originalNetworkID: 4, serviceID: 222) == nil)
+        // Truncated content yields what is complete.
+        #expect(CarouselLogo.parseModule(Array(content.prefix(content.count - 10))).count == 2)
+    }
+
+    @Test func assemblesModulesInAnyOrder() throws {
+        let content = CarouselBuilder.module(type: 5, logos: [(0x4A, [(4, 0x40F1, 211)], Self.png)])
+        let blockSize = 200
+        let dii = CarouselBuilder.dii(modules: [(0, content.count, 1, "LOGO-05", false),
+                                                (1, 50, 1, "OTHER", false)], blockSize: blockSize)
+        let info = try #require(DSMCCDownloadInfo(dii))
+        #expect(info.downloadID == CarouselBuilder.downloadID && info.blockSize == blockSize)
+        #expect(info.modules.map(\.name) == ["LOGO-05", "OTHER"])
+
+        var asm = LogoCarouselAssembler()
+        let blocks = CarouselBuilder.blocks(module: 0, version: 1, content: content, blockSize: blockSize)
+        #expect(blocks.count > 1)
+        // Blocks before the DII are kept; duplicates are ignored.
+        #expect(asm.push(blocks[1]).isEmpty)
+        #expect(asm.push(blocks[1]).isEmpty)
+        #expect(asm.push(dii).isEmpty)
+        #expect(asm.isAssembling)
+        var result: [(logo: CarouselLogo, version: UInt16)] = []
+        for b in blocks where b != blocks[1] { result += asm.push(b) }
+        #expect(result.map(\.logo.logoID) == [0x4A])
+        #expect(result.first?.version == 1)
+        #expect(!asm.isAssembling)
+        // The next cycle of the carousel is not assembled again.
+        #expect(asm.push(dii).isEmpty)
+        #expect(blocks.flatMap { asm.push($0) }.isEmpty)
+    }
+
+    @Test func compressedModule() throws {
+        let content = CarouselBuilder.module(type: 2, logos: [(7, [(4, 0x40F1, 101)], Self.png)])
+        // zlib header + stored deflate block + Adler-32.
+        var a: UInt32 = 1, b: UInt32 = 0
+        for x in content { a = (a + UInt32(x)) % 65521; b = (b + a) % 65521 }
+        let n = content.count
+        let zlib: [UInt8] = [0x78, 0x01, 0x01, UInt8(n & 0xFF), UInt8(n >> 8), UInt8(~n & 0xFF), UInt8(~n >> 8 & 0xFF)] + content
+            + CarouselBuilder.u32(b << 16 | a)
+        var asm = LogoCarouselAssembler()
+        _ = asm.push(CarouselBuilder.dii(modules: [(3, zlib.count, 0, "CS_LOGO-02", true)], blockSize: 4066))
+        let result = CarouselBuilder.blocks(module: 3, version: 0, content: zlib, blockSize: 4066).flatMap { asm.push($0) }
+        #expect(result.map(\.logo.logoID) == [7])
+    }
+
+    @Test func collectorFindsTheCarouselThroughThePMT() throws {
+        let content = CarouselBuilder.module(type: 5, logos: [(0x4A, [(4, 0x40F1, 211)], Self.png)])
+        let esPID: UInt16 = 0x0779
+        let psi = CarouselBuilder.psi(esPID: esPID)
+        let dii = CarouselBuilder.dii(modules: [(0, content.count, 0, "LOGO-05", false)], blockSize: 4066)
+        let blocks = CarouselBuilder.blocks(module: 0, version: 0, content: content, blockSize: 4066)
+
+        let collector = EPGCollector()
+        // Without the PAT / PMT the carousel PID is not read.
+        collector.feed(EITBuilder.packets([dii] + blocks, pid: esPID))
+        collector.flush()
+        #expect(collector.takeLogoUpdates().isEmpty)
+
+        collector.feed(EITBuilder.packets([psi.pat], pid: 0))
+        collector.feed(EITBuilder.packets([psi.pmt], pid: psi.pmtPID))
+        collector.feed(EITBuilder.packets([dii], pid: esPID))
+        collector.flush()
+        #expect(collector.isAssemblingCarousel)
+        #expect(collector.lastCarouselSection != nil)
+        // A retune in the middle of the burst keeps what was read so far.
+        collector.resetStream()
+        collector.feed(EITBuilder.packets([psi.pat], pid: 0))
+        collector.feed(EITBuilder.packets([psi.pmt], pid: psi.pmtPID))
+        collector.feed(EITBuilder.packets(blocks, pid: esPID))
+        collector.flush()
+        let logos = collector.takeLogoUpdates()
+        #expect(logos.image(originalNetworkID: 4, serviceID: 211)?.type == 5)
+        #expect(!collector.isAssemblingCarousel)
+    }
+}

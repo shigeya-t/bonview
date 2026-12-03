@@ -216,7 +216,12 @@ enum SilentEPGUpdate {
                                     profileIndex: n, profileCount: jobs.count, channelCount: job.channels.count)
             progress.save()
             var pending = EPGStore()
+            var logos = LogoStore()
             func flush() {
+                if !logos.isEmpty {
+                    AppModel.mergeIntoLogoFile(logos)
+                    logos = LogoStore()
+                }
                 guard !pending.isEmpty else { return }
                 AppModel.mergeIntoEPGFile(pending, for: job.profile.id)
                 pending = EPGStore()
@@ -233,6 +238,8 @@ enum SilentEPGUpdate {
                     log("  \(ch.channelName): 空きチューナーがないため選局できませんでした")
                 case .updates(let u):
                     pending.merge(u)
+                case .logos(let l):
+                    logos.merge(l)
                 case .finished(let ch, let complete):
                     // Save per channel, so a grab stopped halfway keeps what it read.
                     flush()

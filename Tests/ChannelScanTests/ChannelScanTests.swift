@@ -239,6 +239,7 @@ final class FakeDriver: BonDriver, @unchecked Sendable {
             case .locked(let c): log.append("locked \(c.channel)")
             case .finished(let c, let complete): log.append("done \(c.channel) \(complete)")
             case .updates(let u): store.merge(u)
+            case .logos: break
             }
         }
         driver.release()

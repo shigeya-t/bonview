@@ -121,6 +121,7 @@ private struct ChannelPanel: View {
                 Section(space) {
                     ForEach(items) { e in
                         HStack(alignment: .firstTextBaseline, spacing: 8) {
+                            logo(e)
                             if let n = e.numberText {
                                 Text(n).monospacedDigit().foregroundStyle(.secondary)
                             }
@@ -139,6 +140,12 @@ private struct ChannelPanel: View {
             }
         }
         .listStyle(.sidebar)
+    }
+
+    /// The station logo, sitting on the text baseline like a capital letter with a descender.
+    private func logo(_ e: AppModel.ScannedEntry) -> some View {
+        StationLogo(originalNetworkID: e.channel.originalNetworkID, serviceID: e.service.serviceID, reserveSpace: true)
+            .alignmentGuide(.firstTextBaseline) { $0.height * 0.8 }
     }
 
     /// Right-click alternative to dragging.
@@ -180,6 +187,7 @@ private struct ChannelPanel: View {
                                 HStack(alignment: .firstTextBaseline, spacing: 8) {
                                     Text(i == 0 ? ch.name : "").monospacedDigit()
                                         .frame(minWidth: 44, alignment: .leading)
+                                    logo(e)
                                     if let n = e.numberText {
                                         Text(n).monospacedDigit().foregroundStyle(.secondary)
                                     }
@@ -336,6 +344,7 @@ private struct ServicePanel: View {
                 ForEach(model.services) { svc in
                     Button { model.selectService(svc.serviceID) } label: {
                         HStack {
+                            StationLogo(originalNetworkID: nil, serviceID: svc.serviceID, height: 20, reserveSpace: true)
                             VStack(alignment: .leading) {
                                 Text(svc.displayName)
                                 Text(String(format: "SID %d%@", svc.serviceID, svc.isOneSeg ? " ・ワンセグ" : ""))

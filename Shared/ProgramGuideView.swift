@@ -173,7 +173,10 @@ struct ProgramGuideView: View {
             model.tune(e.tuningChannel, service: e.service.serviceID)
         } label: {
             VStack(spacing: 0) {
-                if let n = e.numberText { Text(n).font(.caption2).monospacedDigit().foregroundStyle(.secondary) }
+                HStack(spacing: 4) {
+                    StationLogo(originalNetworkID: e.channel.originalNetworkID, serviceID: e.service.serviceID, height: 12)
+                    if let n = e.numberText { Text(n).font(.caption2).monospacedDigit().foregroundStyle(.secondary) }
+                }
                 Text(e.service.displayName).font(.callout.weight(.semibold)).lineLimit(1)
             }
             .frame(width: Self.columnWidth - 1, height: Self.headerHeight)
@@ -258,6 +261,7 @@ private struct EventDetail: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 8) {
                 HStack(spacing: 6) {
+                    StationLogo(originalNetworkID: entry.channel.originalNetworkID, serviceID: entry.service.serviceID, height: 14)
                     Text(entry.service.displayName).font(.caption.weight(.semibold))
                     if let g = GenreColor.name(event.genre) {
                         Text(g).font(.caption2)
