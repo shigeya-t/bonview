@@ -1,6 +1,7 @@
 import AppKit
 import ChannelScan
 import Foundation
+import os
 import TSCore
 
 /// `BonView --update-epg`: grab the programme guide without showing anything, then quit.
@@ -98,23 +99,72 @@ enum SilentEPGUpdate {
         }
     }
 
+    /// What a running update is doing, for the settings (the app may be opened meanwhile).
+    /// A small JSON file next to the guide files, written by the update process and removed when
+    /// it ends; ignored when that process is gone (e.g. killed).
+    struct Progress: Codable, Equatable {
+        var pid: Int32
+        var started: Date
+        /// The BonDriver being read, and its position among those this run visits.
+        var profile: String
+        var profileIndex: Int
+        var profileCount: Int
+        /// The channel being read (1-based; skipped channels are passed over) and how many.
+        var channel: String?
+        var channelIndex = 0
+        var channelCount: Int
+
+        static var url: URL {
+            URL.applicationSupportDirectory.appendingPathComponent("BonView/EPG/.update-progress.json")
+        }
+
+        /// The progress of an update that is still running, if any.
+        static func load() -> Progress? {
+            guard let data = try? Data(contentsOf: url),
+                  let p = try? JSONDecoder().decode(Progress.self, from: data),
+                  // A pid can be reused after a crash; an update never runs this long.
+                  kill(p.pid, 0) == 0, Date().timeIntervalSince(p.started) < 6 * 3600 else { return nil }
+            return p
+        }
+
+        func save() {
+            guard let data = try? JSONEncoder().encode(self) else { return }
+            try? data.write(to: Self.url, options: .atomic)
+        }
+
+        static func clear() {
+            try? FileManager.default.removeItem(at: url)
+        }
+    }
+
+    private static let logger = Logger(subsystem: Bundle.main.bundleIdentifier ?? "BonView", category: "update-epg")
+
     /// The exit code and a one-line summary for `LastRun` (nil: not recorded).
     private static func run(_ o: Options) -> (ExitCode, String?) {
-        func log(_ s: String) { if !o.quiet { printError(s) } }
+        // Also in the unified log (Console.app, `log stream --predicate 'category == "update-epg"'`).
+        func log(_ s: String) {
+            logger.notice("\(s, privacy: .public)")
+            if !o.quiet { printError(s) }
+        }
         func fail(_ code: ExitCode, _ message: String) -> (ExitCode, String?) {
+            logger.error("\(message, privacy: .public)")
             printError(message)
             return (code, message)
         }
+        logger.notice("番組表の更新を開始します\(o.dueOnly ? " (6 時間以上たったものだけ)" : "", privacy: .public)")
 
         // The app keeps the guide in memory and saves it over the file, and its own grab would
         // compete for tuners: leave it to the running app.
         if let id = Bundle.main.bundleIdentifier,
            NSRunningApplication.runningApplications(withBundleIdentifier: id).contains(where: { $0.processIdentifier != getpid() }) {
             // Not recorded: the app is open and keeps the guide up to date itself.
-            printError("BonView が起動しているため番組表を更新しません (アプリの「番組表を取得」を使ってください)")
+            let message = "BonView が起動しているため番組表を更新しません (アプリの「番組表を取得」を使ってください)"
+            logger.notice("\(message, privacy: .public)")
+            printError(message)
             return (.busy, nil)
         }
         guard let lock = UpdateLock() else {
+            logger.notice("別の番組表の更新を実行中です")
             printError("別の番組表の更新を実行中です")
             return (.busy, nil)
         }
@@ -157,9 +207,14 @@ enum SilentEPGUpdate {
 
         var failures: [String] = []
         var updated: [String] = []
-        for job in jobs {
+        let started = Date()
+        defer { Progress.clear() }
+        for (n, job) in jobs.enumerated() {
             if session.isCancelled { break }
             log("\(job.profile.displayName): \(job.channels.count) チャンネル")
+            var progress = Progress(pid: getpid(), started: started, profile: job.profile.displayName,
+                                    profileIndex: n, profileCount: jobs.count, channelCount: job.channels.count)
+            progress.save()
             var pending = EPGStore()
             func flush() {
                 guard !pending.isEmpty else { return }
@@ -169,16 +224,22 @@ enum SilentEPGUpdate {
             let r = AppModel.runEPGGrab(job, session: session) { ev in
                 switch ev {
                 case .started(let ch, let i, let total):
-                    log("  [\(i + 1)/\(total)] \(ch.services.first?.displayName ?? ch.channelName)")
+                    let name = ch.services.first?.displayName ?? ch.channelName
+                    log("  [\(i + 1)/\(total)] \(name)")
+                    progress.channel = name
+                    progress.channelIndex = i + 1
+                    progress.save()
                 case .locked(let ch):
                     log("  \(ch.channelName): 空きチューナーがないため選局できませんでした")
                 case .updates(let u):
                     pending.merge(u)
-                case .finished:
+                case .finished(let ch, let complete):
                     // Save per channel, so a grab stopped halfway keeps what it read.
                     flush()
-                case .skipped:
-                    break
+                    let name = ch.services.first?.displayName ?? ch.channelName
+                    log("    \(name): \(complete ? "取得しました" : "途中まで取得しました (新しいデータが届かないか、時間切れ)")")
+                case .skipped(let ch):
+                    log("    \(ch.services.first?.displayName ?? ch.channelName): 取得済みのため省略")
                 }
             }
             flush()
@@ -189,6 +250,7 @@ enum SilentEPGUpdate {
             } else if !r.cancelled {
                 let message = "\(job.profile.displayName): \(r.failure ?? "空きチューナーがないため、チャンネルを切り替えられませんでした")"
                 failures.append(message)
+                logger.error("\(message, privacy: .public)")
                 printError(message)
             }
         }
@@ -198,7 +260,9 @@ enum SilentEPGUpdate {
             return fail(.failed, "番組表の取得を中止しました")
         }
         let done = updated.isEmpty ? [] : ["\(updated.joined(separator: "、")) の番組表を更新しました"]
-        return (failures.isEmpty ? .ok : .failed, (done + failures).joined(separator: "\n"))
+        let summary = (done + failures).joined(separator: "\n")
+        logger.notice("終了: \(summary, privacy: .public)")
+        return (failures.isEmpty ? .ok : .failed, summary)
     }
 
     private static func printError(_ s: String) {

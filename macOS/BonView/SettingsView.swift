@@ -135,6 +135,7 @@ private struct ServerSettings: View {
 private struct EPGUpdateAgentSettings: View {
     @State private var state = EPGUpdateAgent.state
     @State private var lastRun = SilentEPGUpdate.LastRun.load()
+    @State private var progress = SilentEPGUpdate.Progress.load()
     @State private var error: String?
 
     var body: some View {
@@ -153,6 +154,17 @@ private struct EPGUpdateAgentSettings: View {
             // The state changes outside the app (System Settings, an update run meanwhile).
             .onAppear { refresh() }
             .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in refresh() }
+            // An update started before the app was opened may still be running: follow it.
+            .task {
+                while !Task.isCancelled {
+                    let p = SilentEPGUpdate.Progress.load()
+                    if p != progress {
+                        if p == nil { refresh() }
+                        progress = p
+                    }
+                    try? await Task.sleep(for: .seconds(2))
+                }
+            }
         Group {
             switch state {
             case .unavailable:
@@ -173,6 +185,16 @@ private struct EPGUpdateAgentSettings: View {
         if let error {
             Text(error).font(.caption).foregroundStyle(.red)
         }
+        if let progress {
+            VStack(alignment: .leading, spacing: 4) {
+                LabeledContent("更新中") {
+                    Text("\(progress.profile)\(progress.profileCount > 1 ? " (\(progress.profileIndex + 1)/\(progress.profileCount))" : "")")
+                }
+                ProgressView(value: Double(progress.channelIndex), total: Double(max(progress.channelCount, 1)))
+                Text("\(progress.channelIndex)/\(progress.channelCount) チャンネル\(progress.channel.map { ": \($0)" } ?? "") (\(progress.started.formatted(date: .omitted, time: .shortened)) から)")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+        }
         if let lastRun {
             LabeledContent("前回の更新") {
                 VStack(alignment: .trailing, spacing: 2) {
@@ -189,5 +211,6 @@ private struct EPGUpdateAgentSettings: View {
     private func refresh() {
         state = EPGUpdateAgent.state
         lastRun = SilentEPGUpdate.LastRun.load()
+        progress = SilentEPGUpdate.Progress.load()
     }
 }
