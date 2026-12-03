@@ -112,6 +112,40 @@ enum EITBuilder {
         #expect(store.isEmpty)
     }
 
+    @Test func sharedCopyWinsOnlyWhereItIsNewer() {
+        let a = EPGServiceKey(originalNetworkID: 2, transportStreamID: 1, serviceID: 1024)
+        let b = EPGServiceKey(originalNetworkID: 2, transportStreamID: 1, serviceID: 1032)
+        let c = EPGServiceKey(originalNetworkID: 4, transportStreamID: 0x40F1, serviceID: 101)
+        func ev(_ id: UInt16, _ hour: Double, _ hours: Double, _ title: String, _ sid: UInt16 = 1024) -> EventInfo {
+            EventInfo(serviceID: sid, eventID: id, start: Self.base.addingTimeInterval(hour * 3600), duration: hours * 3600, title: title, text: "")
+        }
+        var local = EPGStore()
+        // Service a: this device has the newer schedule (reaches hour 3); the copy still has the
+        // programme that was replaced (2 → 3) and one more before that this device lacks.
+        local.insert(ev(3, 1, 2, "new"), for: a)
+        // Service b: the copy reaches further, so its rescheduled programme wins.
+        local.insert(ev(7, 0, 1, "old", 1032), for: b)
+        var copy = EPGStore()
+        copy.insert(ev(1, 0, 1, "earlier"), for: a)
+        copy.insert(ev(2, 1, 1, "replaced"), for: a)
+        copy.insert(ev(8, 0, 2, "rescheduled", 1032), for: b)
+        copy.insert(ev(9, 0, 1, "bs", 101), for: c)
+
+        var merged = local
+        merged.mergeShared(copy)
+        let end = Self.base.addingTimeInterval(10 * 3600)
+        #expect(merged.events(for: a, from: Self.base, to: end).map(\.title) == ["earlier", "new"])
+        #expect(merged.events(for: b, from: Self.base, to: end).map(\.title) == ["rescheduled"])
+        #expect(merged.events(for: c, from: Self.base, to: end).map(\.title) == ["bs"])
+        // Merging again, or the merged result back into the copy's device, settles.
+        var again = merged
+        again.mergeShared(copy)
+        #expect(again == merged)
+        var other = copy
+        other.mergeShared(merged)
+        #expect(other == merged)
+    }
+
     @Test func extendedArrivingFirstIsMerged() throws {
         let ext = EITBuilder.section(table: 0x58, sid: 1, tsid: 1, onid: 1, number: 0, last: 0, segmentLast: 0, lastTable: 0x58,
                                      events: [.init(id: 5, start: Self.base, minutes: 30, extended: [("H", "T")])])

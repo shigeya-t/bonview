@@ -75,6 +75,8 @@ struct BonViewApp: App {
                 } else if file {
                     model.disconnect()
                 }
+                // After the saves above (same file queue): share what this device collected.
+                model.exportSharedFiles()
             case .active:
                 model.player.setVideoEnabled(true)
                 switch model.state {

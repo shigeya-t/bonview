@@ -28,6 +28,7 @@ let package = Package(
         .library(name: "MediaCore", targets: ["MediaCore"]),
         .library(name: "ChannelScan", targets: ["ChannelScan"]),
         .library(name: "SettingsSync", targets: ["SettingsSync"]),
+        .library(name: "DeviceShare", targets: ["DeviceShare"]),
     ],
     targets: [
         // Thin C layer over libavcodec/libavfilter/libswresample so Swift never touches FFmpeg structs.
@@ -57,9 +58,12 @@ let package = Package(
         .target(name: "ChannelScan", dependencies: ["BonDriver", "TSCore"]),
         // Mirrors selected settings between UserDefaults and iCloud (NSUbiquitousKeyValueStore).
         .target(name: "SettingsSync"),
+        // Guide and logo files shared between devices through an iCloud Drive folder (one subfolder per device).
+        .target(name: "DeviceShare"),
         // macOS app. macOS/BonView/Shared is a symlink to Shared/, the app code the iOS app
         // (iOS/project.yml) compiles too.
-        .executableTarget(name: "BonView", dependencies: ["BonDriver", "TSCore", "MediaCore", "ChannelScan", "SettingsSync"],
+        .executableTarget(name: "BonView", dependencies: ["BonDriver", "TSCore", "MediaCore", "ChannelScan", "SettingsSync",
+                                                         "DeviceShare"],
                           path: "macOS/BonView"),
         .executableTarget(name: "bdpcat", dependencies: ["BonDriver", "TSCore", "ChannelScan"]),
         // Read-only MCP server (stdio) over the programme guide and channel list the app saved.
@@ -70,6 +74,7 @@ let package = Package(
         .testTarget(name: "MediaCoreTests", dependencies: ["MediaCore", "TSCore"]),
         .testTarget(name: "ChannelScanTests", dependencies: ["ChannelScan", "BonDriver", "TSCore"]),
         .testTarget(name: "SettingsSyncTests", dependencies: ["SettingsSync"]),
+        .testTarget(name: "DeviceShareTests", dependencies: ["DeviceShare"]),
         .testTarget(name: "GuideMCPTests", dependencies: ["GuideMCP", "TSCore", "ChannelScan"]),
     ] + iosFFmpegTargets,
     swiftLanguageModes: [.v5]

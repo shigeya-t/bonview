@@ -187,10 +187,12 @@ GENERATE_ONLY=1 DEVELOPMENT_TEAM=<チーム ID> scripts/build_ios.sh   # 実機�
 
 ### iCloud での設定の共有
 
-BonDriver サーバーの一覧、チャンネル一覧（スキャン結果・並び順・非表示）、前回のチャンネル、字幕の表示と番組表の自動取得の設定を、同じ Apple アカウントの Mac・iPhone・iPad で共有します（iCloud のキー値ストア）。音量・デコード・インターレース解除・スクリーンショットの設定と番組表のデータは端末ごとです。設定画面の「iCloud で設定を同期」で切り替えられます。
+BonDriver サーバーの一覧、チャンネル一覧（スキャン結果・並び順・非表示）、前回のチャンネル、字幕の表示と番組表の自動取得の設定を、同じ Apple アカウントの Mac・iPhone・iPad で共有します（iCloud のキー値ストア）。音量・デコード・インターレース解除・スクリーンショットの設定は端末ごとです。設定画面の「iCloud で設定を同期」で切り替えられます。
+
+番組表のデータと局ロゴも、iCloud Drive を通して共有します（設定の「番組表と局ロゴも共有」、iCloud Drive がオンのときだけ）。各端末は 1 時間ごとと番組表の取得のあとに自分のデータを送り、ほかの端末のデータを取り込みます。Mac で番組表を取得（サイレント更新を含む）しておけば、iPhone・iPad でも番組表を見られます。BS・CS の局ロゴのように、ダウンロード期間にしか受信できないものも共有されます。同じ番組について内容が食い違うときは、より先の日時まで番組表が届いている側のデータを使います。
 
 - 初めて同期するときは、サーバーの一覧は各端末のものを合わせ、それ以外は iCloud にある値を使います。
-- iCloud を使うには、iCloud の権限（entitlement）付きで署名したアプリが必要です。iOS 版は Xcode で `DEVELOPMENT_TEAM` を指定してビルドすれば有効になります。Mac 版は `scripts/package_release.sh` を `DEVELOPMENT_TEAM` 付きで実行した配布版で有効になります（App ID に iCloud の機能が必要です。iOS 版を Xcode の自動署名でビルドすると有効になります）。キーチェーンの証明書で署名する場合は `ICLOUD_TEAM=<チーム ID> PROVISIONING_PROFILE=<iCloud 付きの Developer ID プロファイル>` を指定します。
+- iCloud を使うには、iCloud の権限（entitlement: キー値ストアと iCloud Drive のコンテナ `iCloud.<バンドル ID>`）付きで署名したアプリが必要です。iOS 版は Xcode で `DEVELOPMENT_TEAM` を指定してビルドすれば有効になります。Mac 版は `scripts/package_release.sh` を `DEVELOPMENT_TEAM` 付きで実行した配布版で有効になります（App ID に iCloud の機能が必要です。iOS 版を Xcode の自動署名でビルドすると有効になります）。キーチェーンの証明書で署名する場合は `ICLOUD_TEAM=<チーム ID> PROVISIONING_PROFILE=<iCloud 付きの Developer ID プロファイル>` を指定します。
 - `scripts/bundle.sh` で作るアドホック署名の Mac 版は iCloud を使えず、設定はその Mac だけに保存されます。
 
 ## サーバー側の準備

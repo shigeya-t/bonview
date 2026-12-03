@@ -13,9 +13,10 @@
 #                         in an .xcarchive and exported with `xcodebuild -exportArchive -allowProvisioningUpdates`
 #                         (an Xcode account with the Admin or Account Holder role; no local certificate needed)
 #   otherwise             ad-hoc, with a warning (Gatekeeper then blocks the downloaded app)
-#   iCloud settings sync: with DEVELOPMENT_TEAM the app gets the iCloud key-value storage entitlement and the
-#     export fetches a Developer ID provisioning profile (the App ID needs the iCloud capability, which Xcode
-#     enables when it signs the iOS app). With SIGN_IDENTITY / the keychain, give ICLOUD_TEAM=<team ID> and
+#   iCloud settings sync and guide sharing: with DEVELOPMENT_TEAM the app gets the iCloud key-value storage and
+#     iCloud Drive container entitlements and the export fetches a Developer ID provisioning profile (the App ID
+#     needs the iCloud capability and the iCloud.<bundle id> container, which Xcode sets up when it signs the
+#     iOS app). With SIGN_IDENTITY / the keychain, give ICLOUD_TEAM=<team ID> and
 #     PROVISIONING_PROFILE=<Developer ID profile with iCloud>. ICLOUD=0 builds without it.
 #   Notary credentials, required with Developer ID (NOTARIZE=0 skips notarization):
 #     NOTARY_PROFILE=name                         from `xcrun notarytool store-credentials name …`
@@ -132,6 +133,8 @@ codesign --verify --deep --strict "$OUT/BonView.app"
 if [[ -n "${ICLOUD_TEAM:-}" ]]; then
   codesign -d --entitlements - "$OUT/BonView.app" 2>/dev/null | grep -q ubiquity-kvstore-identifier \
     || { echo "the signed app lacks the iCloud key-value storage entitlement" >&2; exit 1; }
+  codesign -d --entitlements - "$OUT/BonView.app" 2>/dev/null | grep -q ubiquity-container-identifiers \
+    || { echo "the signed app lacks the iCloud Drive container entitlement" >&2; exit 1; }
   [[ -f "$OUT/BonView.app/Contents/embedded.provisionprofile" ]] \
     || { echo "the app has the iCloud entitlement but no provisioning profile (it would not launch)" >&2; exit 1; }
 fi

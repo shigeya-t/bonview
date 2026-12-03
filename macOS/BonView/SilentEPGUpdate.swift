@@ -261,8 +261,9 @@ enum SilentEPGUpdate {
                 printError(message)
             }
         }
-        // Wait for the guide files to be written.
+        // Wait for the guide files to be written, then share them with the other devices.
         AppModel.epgFileQueue.sync {}
+        if !updated.isEmpty { AppModel.epgFileQueue.sync { CloudGuide.exportFiles() } }
         if session.isCancelled {
             return fail(.failed, "番組表の取得を中止しました")
         }

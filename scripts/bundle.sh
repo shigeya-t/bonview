@@ -7,7 +7,8 @@
 #   SIGN_IDENTITY="Developer ID Application: Name (TEAMID)" scripts/bundle.sh
 #       sign for distribution: hardened runtime + secure timestamp (package_release.sh notarizes it)
 #   HARDENED_RUNTIME=1 scripts/bundle.sh           ad-hoc, but with the hardened runtime flag
-#   ICLOUD_TEAM=<team ID> scripts/bundle.sh        add the iCloud key-value storage entitlement (settings sync);
+#   ICLOUD_TEAM=<team ID> scripts/bundle.sh        add the iCloud entitlements: key-value storage (settings sync)
+#       and the iCloud Drive container iCloud.<bundle id> (programme guide and logo sharing);
 #       the app then only launches once signed with a provisioning profile of that team: package_release.sh's
 #       DEVELOPMENT_TEAM export does that, or give PROVISIONING_PROFILE=<Developer ID .provisionprofile>
 #       together with SIGN_IDENTITY. Without ICLOUD_TEAM the app has no entitlements and settings stay local.
@@ -120,7 +121,8 @@ cat > "$APP/Contents/Library/LaunchAgents/$BID.update-epg.plist" <<PLIST
 PLIST
 if [[ -n "${ICLOUD_TEAM:-}" ]]; then
   # Same identifier as the iOS app ($(TeamIdentifierPrefix)<bundle id>), so they share one store.
-  APP_ID="$ICLOUD_TEAM.$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$APP/Contents/Info.plist")"
+  BUNDLE=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$APP/Contents/Info.plist")
+  APP_ID="$ICLOUD_TEAM.$BUNDLE"
   ENTITLEMENTS="$(mktemp -t BonView.entitlements)"
   trap 'rm -f "$ENTITLEMENTS"' EXIT
   cat > "$ENTITLEMENTS" <<PLIST
@@ -131,6 +133,9 @@ if [[ -n "${ICLOUD_TEAM:-}" ]]; then
   <key>com.apple.application-identifier</key><string>$APP_ID</string>
   <key>com.apple.developer.team-identifier</key><string>$ICLOUD_TEAM</string>
   <key>com.apple.developer.ubiquity-kvstore-identifier</key><string>$APP_ID</string>
+  <key>com.apple.developer.icloud-services</key><array><string>CloudDocuments</string></array>
+  <key>com.apple.developer.icloud-container-identifiers</key><array><string>iCloud.$BUNDLE</string></array>
+  <key>com.apple.developer.ubiquity-container-identifiers</key><array><string>iCloud.$BUNDLE</string></array>
 </dict>
 </plist>
 PLIST

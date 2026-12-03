@@ -68,6 +68,32 @@ public struct EPGStore: Sendable, Equatable {
         }
     }
 
+    /// Add a copy saved on another device. Unlike `merge`, the newer side is decided per service:
+    /// the schedule that reaches further ahead was received later, so it wins where events overlap
+    /// (an old copy must not bring back programmes that were rescheduled since); the other side
+    /// only fills the gaps. On a tie this store wins, so merging the same data again changes nothing.
+    public mutating func mergeShared(_ other: EPGStore) {
+        for (key, theirs) in other.services {
+            guard let ours = services.removeValue(forKey: key) else {
+                services[key] = theirs
+                continue
+            }
+            func horizon(_ list: [UInt16: EventInfo]) -> Date {
+                list.values.compactMap(\.end).max() ?? .distantPast
+            }
+            let (base, winner) = horizon(theirs) > horizon(ours) ? (ours, theirs) : (theirs, ours)
+            services[key] = base
+            for ev in winner.values.sorted(by: { ($0.start ?? .distantPast) < ($1.start ?? .distantPast) }) {
+                insert(ev, for: key)
+            }
+        }
+        for (key, list) in other.pendingExtended {
+            for (id, items) in list where services[key]?[id] == nil && pendingExtended[key]?[id] == nil {
+                pendingExtended[key, default: [:]][id] = items
+            }
+        }
+    }
+
     /// Resolve a service; `originalNetworkID` nil matches any network.
     public func key(originalNetworkID: UInt16?, transportStreamID: UInt16, serviceID: UInt16) -> EPGServiceKey? {
         if let onid = originalNetworkID {
