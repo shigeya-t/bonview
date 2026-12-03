@@ -304,7 +304,7 @@ private struct GuideStatusBar: View {
                 Spacer()
                 Button("中止") { model.cancelEPGGrab() }
             } else {
-                if let err = model.epgGrab?.error {
+                if let err = model.epgGrab?.error ?? model.epgGrab?.warning {
                     Label(err, systemImage: "exclamationmark.triangle").foregroundStyle(.orange).lineLimit(1)
                 } else if let last = model.epgLastGrab {
                     Text("最終取得: \(EventFormat.day.string(from: last)) \(EventFormat.time.string(from: last))")
@@ -320,7 +320,7 @@ private struct GuideStatusBar: View {
                 #endif
                 Button("番組表を取得") { model.startEPGGrab() }
                     .disabled(model.state != .connected || model.isScanning || model.scannedChannels.isEmpty)
-                    .help("別の接続でチャンネルを切り替えながら全局の番組表を取得します (空きチューナーが必要です)")
+                    .help("別の接続でチャンネルを切り替えながら全局の番組表を取得します。地上波・BS・CS の BonDriver が別のサーバー設定に分かれていれば、ほかのバンドも取得します (空きチューナーが必要です)")
             }
         }
         .font(.callout)
