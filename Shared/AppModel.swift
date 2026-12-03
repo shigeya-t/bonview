@@ -220,6 +220,11 @@ final class AppModel {
     /// window and the channel list, so updates are published at most every `epgPublishInterval`.
     @ObservationIgnored var epgPending = EPGStore()
     @ObservationIgnored var epgLastPublish = Date.distantPast
+    /// Everything queued since the last save. When the file was written by another process
+    /// (`BonView --update-epg`) meanwhile, a save adds only this to what is on disk.
+    @ObservationIgnored var epgUnsaved = EPGStore()
+    /// Last check whether the guide file was changed by another process.
+    @ObservationIgnored var epgLastFileCheck = Date()
     /// TSID of the channel the background grab is reading (tuner sharing check).
     @ObservationIgnored var epgGrabTSID: UInt16?
 
