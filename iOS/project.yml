@@ -9,8 +9,8 @@ options:
 settings:
   base:
     SWIFT_VERSION: "5"
-    MARKETING_VERSION: "0.1.11"
-    CURRENT_PROJECT_VERSION: "17"
+    MARKETING_VERSION: "0.1.12"
+    CURRENT_PROJECT_VERSION: "18"
     DEVELOPMENT_TEAM: ${DEVELOPMENT_TEAM}
     # The FFmpeg XCFrameworks are arm64 only (devices and Apple silicon Simulators).
     EXCLUDED_ARCHS[sdk=iphonesimulator*]: x86_64
