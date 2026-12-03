@@ -73,25 +73,50 @@ enum SilentEPGUpdate {
             print(usage)
             exit(ExitCode.ok.rawValue)
         case .success(let o):
-            let code = run(o)
+            let (code, summary) = run(o)
+            if let summary { LastRun(date: Date(), succeeded: code == .ok, message: summary).save() }
             UserDefaults.standard.synchronize()
             exit(code.rawValue)
         }
     }
 
-    private static func run(_ o: Options) -> ExitCode {
+    /// Outcome of the latest update, shown in the settings (local to this Mac, not synced).
+    struct LastRun: Equatable {
+        static let key = "epgUpdateLastRun"
+        var date: Date
+        var succeeded: Bool
+        var message: String
+
+        static func load() -> LastRun? {
+            guard let d = UserDefaults.standard.dictionary(forKey: key), let date = d["date"] as? Date,
+                  let ok = d["succeeded"] as? Bool, let message = d["message"] as? String else { return nil }
+            return LastRun(date: date, succeeded: ok, message: message)
+        }
+
+        func save() {
+            UserDefaults.standard.set(["date": date, "succeeded": succeeded, "message": message], forKey: Self.key)
+        }
+    }
+
+    /// The exit code and a one-line summary for `LastRun` (nil: not recorded).
+    private static func run(_ o: Options) -> (ExitCode, String?) {
         func log(_ s: String) { if !o.quiet { printError(s) } }
+        func fail(_ code: ExitCode, _ message: String) -> (ExitCode, String?) {
+            printError(message)
+            return (code, message)
+        }
 
         // The app keeps the guide in memory and saves it over the file, and its own grab would
         // compete for tuners: leave it to the running app.
         if let id = Bundle.main.bundleIdentifier,
            NSRunningApplication.runningApplications(withBundleIdentifier: id).contains(where: { $0.processIdentifier != getpid() }) {
+            // Not recorded: the app is open and keeps the guide up to date itself.
             printError("BonView が起動しているため番組表を更新しません (アプリの「番組表を取得」を使ってください)")
-            return .busy
+            return (.busy, nil)
         }
         guard let lock = UpdateLock() else {
             printError("別の番組表の更新を実行中です")
-            return .busy
+            return (.busy, nil)
         }
         defer { lock.release() }
 
@@ -104,19 +129,18 @@ enum SilentEPGUpdate {
             base = profiles.first { $0.id == Preferences.currentProfileID } ?? profiles.first
         }
         guard let base else {
-            printError(o.profile.map { "BonDriver「\($0)」が見つかりません" } ?? "BonDriver が登録されていません")
-            return .failed
+            return fail(.failed, o.profile.map { "BonDriver「\($0)」が見つかりません" } ?? "BonDriver が登録されていません")
         }
         let jobs = AppModel.epgGrabJobs(for: base, channels: AppModel.epgChannels(profile: base.id),
                                         lastGrab: Preferences.epgLastGrab(for: base.id),
                                         profiles: profiles, dueOnly: o.dueOnly)
         guard !jobs.isEmpty else {
             if o.dueOnly {
+                // Not recorded: the hourly check would hide the last actual update.
                 log("更新が必要な番組表はありません")
-                return .ok
+                return (.ok, nil)
             }
-            printError("\(base.displayName): チャンネルスキャンを行ってください")
-            return .failed
+            return fail(.failed, "\(base.displayName): チャンネルスキャンを行ってください")
         }
 
         // SIGINT / SIGTERM stop the grab; what was collected is still saved.
@@ -131,7 +155,8 @@ enum SilentEPGUpdate {
         }
         defer { sources.forEach { $0.cancel() } }
 
-        var failed = false
+        var failures: [String] = []
+        var updated: [String] = []
         for job in jobs {
             if session.isCancelled { break }
             log("\(job.profile.displayName): \(job.channels.count) チャンネル")
@@ -159,19 +184,21 @@ enum SilentEPGUpdate {
             flush()
             if r.failure == nil, !r.cancelled, !r.allLocked {
                 Preferences.setEPGLastGrab(Date(), for: job.profile.id)
+                updated.append(job.profile.displayName)
                 log("\(job.profile.displayName): 完了")
             } else if !r.cancelled {
-                failed = true
-                printError("\(job.profile.displayName): \(r.failure ?? "空きチューナーがないため、チャンネルを切り替えられませんでした")")
+                let message = "\(job.profile.displayName): \(r.failure ?? "空きチューナーがないため、チャンネルを切り替えられませんでした")"
+                failures.append(message)
+                printError(message)
             }
         }
         // Wait for the guide files to be written.
         AppModel.epgFileQueue.sync {}
         if session.isCancelled {
-            printError("番組表の取得を中止しました")
-            return .failed
+            return fail(.failed, "番組表の取得を中止しました")
         }
-        return failed ? .failed : .ok
+        let done = updated.isEmpty ? [] : ["\(updated.joined(separator: "、")) の番組表を更新しました"]
+        return (failures.isEmpty ? .ok : .failed, (done + failures).joined(separator: "\n"))
     }
 
     private static func printError(_ s: String) {

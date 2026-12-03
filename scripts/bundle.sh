@@ -93,6 +93,31 @@ FFMPEG_CREDITS="$FFMPEG_CREDITS" python3 -c 'import os, sys; sys.stdout.write(op
 if [[ -n "${BUNDLE_ID:-}" ]]; then
   /usr/libexec/PlistBuddy -c "Set :CFBundleIdentifier $BUNDLE_ID" "$APP/Contents/Info.plist"
 fi
+# Launch agent for the periodic silent programme guide update (`BonView --update-epg --if-due`),
+# registered from the settings with SMAppService (macOS/BonView/EPGUpdateAgent.swift). Named after
+# the bundle ID so builds with another BUNDLE_ID don't share it.
+BID=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$APP/Contents/Info.plist")
+mkdir -p "$APP/Contents/Library/LaunchAgents"
+cat > "$APP/Contents/Library/LaunchAgents/$BID.update-epg.plist" <<PLIST
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key><string>$BID.update-epg</string>
+  <key>BundleProgram</key><string>Contents/MacOS/BonView</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>BonView</string>
+    <string>--update-epg</string>
+    <string>--if-due</string>
+    <string>--quiet</string>
+  </array>
+  <key>AssociatedBundleIdentifiers</key><array><string>$BID</string></array>
+  <key>RunAtLoad</key><true/>
+  <key>StartInterval</key><integer>3600</integer>
+</dict>
+</plist>
+PLIST
 if [[ -n "${ICLOUD_TEAM:-}" ]]; then
   # Same identifier as the iOS app ($(TeamIdentifierPrefix)<bundle id>), so they share one store.
   APP_ID="$ICLOUD_TEAM.$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$APP/Contents/Info.plist")"
