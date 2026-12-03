@@ -376,7 +376,12 @@ swift run bdpcat --tunnel -a 192.168.0.10 -d PT-T --list                # BonDri
 
 - BonView の起動中は何もしません（アプリ側で取得します）。オフにするとエージェントを解除します。
 - 登録したエージェントはシステム設定の「一般 > ログイン項目と機能拡張」に BonView として表示されます。そこでバックグラウンドでの実行がオフになっている場合は、設定画面に案内と「ログイン項目を開く」ボタンを表示します。
-- 前回の更新の日時と結果（更新した BonDriver、またはエラー）は設定画面に表示します。
+- 前回の更新の日時と結果（更新した BonDriver、またはエラー）は設定画面に表示します。更新中に BonView を開くと、取得中の BonDriver とチャンネル、進み具合も表示します。
+- 進み具合は macOS のログにも出します。コンソール.app でカテゴリ `update-epg` を検索するか、次のコマンドで見られます（チャンネルごとに、取得できたか、途中で打ち切ったか、取得済みで省略したかも出します）。
+
+  ```bash
+  /usr/bin/log stream --predicate 'subsystem == "io.github.shigeya-t.BonView" AND category == "update-epg"'
+  ```
 - アプリ（`BonView.app`）としてビルドした場合のみ使えます（エージェントの定義 `Contents/Library/LaunchAgents/<バンドル ID>.update-epg.plist` は `scripts/bundle.sh` が作ります）。
 
 間隔などを変えたい場合は、設定をオフにしたうえで、自分で launchd のエージェントを登録することもできます。たとえば次の内容を `~/Library/LaunchAgents/local.bonview.update-epg.plist` に保存すると、30 分ごとに確認します。
