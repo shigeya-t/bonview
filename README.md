@@ -80,7 +80,7 @@ flowchart LR
   - EIT（番組配列情報）から最大 8 日分の番組表を表示します（表示 > 番組表、⌘E）。ジャンル別の色分け、番組の詳細（出演者など）、クリックで選局ができます。
   - 「番組表を取得」で、BonDriver サーバーに視聴とは別の接続を開き、チャンネルを順に切り替えながら全局の番組表を取得します。視聴は中断しません。空きチューナーが 1 つ必要です（取得側はチャンネルロック 0 で接続します）。視聴中のチューナーが使われたことを検出した場合は取得を中止し、元のチャンネルに戻します。
   - 視聴中のチャンネルの番組表は、チューナーが 1 つでも自動で集めます。設定で「自動取得」を有効にすると、接続中 6 時間ごとに取得します。データはプロファイルごとに `~/Library/Application Support/BonView/EPG/` に保存します。
-  - `BonView --update-epg` で、画面を表示せずに番組表だけを更新できます。launchd で定期的に実行すれば、BonView を開いていなくても番組表を新しく保てます（[詳しく](#番組表のサイレント更新)）。
+  - `BonView --update-epg` で、画面を表示せずに番組表だけを更新できます。設定の「BonView を開いていないときも番組表を更新する」をオンにすると、これを 1 時間ごとに確認・実行して、BonView を開いていなくても番組表を新しく保ちます（[詳しく](#番組表のサイレント更新)）。
 - **HaijinW 版 BonDriverProxyEx のサーバー側スクランブル解除（B25）に対応**
   - 解除を要求するフラグを送ります。詳しくは [B25 について](#bondriverproxyex-を使う場合推奨) を参照してください。
 - **TS ファイルの再生**
@@ -370,9 +370,16 @@ swift run bdpcat --tunnel -a 192.168.0.10 -d PT-T --list                # BonDri
 
 終了コードは 0（成功・更新不要）、1（接続できないなどの失敗、または中止）、2（引数の誤り）、3（BonView の起動中、または別の更新を実行中）です。`Ctrl-C` や `SIGTERM` で止めた場合も、それまでに取得した分は保存します。
 
-### launchd で定期的に実行する
+### 定期的に実行する
 
-たとえば次の内容を `~/Library/LaunchAgents/io.github.shigeya-t.BonView.update-epg.plist` に保存すると、1 時間ごとに確認し、前回から 6 時間以上たっていれば取得します。
+設定（BonView > 設定… > 再生 > 番組表）の **「BonView を開いていないときも番組表を更新する」** をオンにすると、`BonView --update-epg --if-due --quiet` を launchd のエージェントとして登録します。ログイン時と 1 時間ごとに確認し、前回の取得から 6 時間以上たった BonDriver の番組表を取得します。
+
+- BonView の起動中は何もしません（アプリ側で取得します）。オフにするとエージェントを解除します。
+- 登録したエージェントはシステム設定の「一般 > ログイン項目と機能拡張」に BonView として表示されます。そこでバックグラウンドでの実行がオフになっている場合は、設定画面に案内と「ログイン項目を開く」ボタンを表示します。
+- 前回の更新の日時と結果（更新した BonDriver、またはエラー）は設定画面に表示します。
+- アプリ（`BonView.app`）としてビルドした場合のみ使えます（エージェントの定義 `Contents/Library/LaunchAgents/<バンドル ID>.update-epg.plist` は `scripts/bundle.sh` が作ります）。
+
+間隔などを変えたい場合は、設定をオフにしたうえで、自分で launchd のエージェントを登録することもできます。たとえば次の内容を `~/Library/LaunchAgents/local.bonview.update-epg.plist` に保存すると、30 分ごとに確認します。
 
 ```xml
 <?xml version="1.0" encoding="UTF-8"?>
@@ -380,7 +387,7 @@ swift run bdpcat --tunnel -a 192.168.0.10 -d PT-T --list                # BonDri
 <plist version="1.0">
 <dict>
   <key>Label</key>
-  <string>io.github.shigeya-t.BonView.update-epg</string>
+  <string>local.bonview.update-epg</string>
   <key>ProgramArguments</key>
   <array>
     <string>/Applications/BonView.app/Contents/MacOS/BonView</string>
@@ -388,7 +395,7 @@ swift run bdpcat --tunnel -a 192.168.0.10 -d PT-T --list                # BonDri
     <string>--if-due</string>
   </array>
   <key>StartInterval</key>
-  <integer>3600</integer>
+  <integer>1800</integer>
   <key>StandardErrorPath</key>
   <string>/tmp/bonview-update-epg.log</string>
 </dict>
@@ -396,10 +403,10 @@ swift run bdpcat --tunnel -a 192.168.0.10 -d PT-T --list                # BonDri
 ```
 
 ```bash
-launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/io.github.shigeya-t.BonView.update-epg.plist
+launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/local.bonview.update-epg.plist
 ```
 
-やめるときは `launchctl bootout gui/$(id -u)/io.github.shigeya-t.BonView.update-epg` を実行して plist を削除します。
+やめるときは `launchctl bootout gui/$(id -u)/local.bonview.update-epg` を実行して plist を削除します。
 
 ## 番組表の MCP サーバー
 

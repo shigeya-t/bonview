@@ -47,6 +47,7 @@ private struct PlaybackSettings: View {
                 Toggle("接続中に番組表を自動で取得する (6時間ごと)", isOn: $model.epgAutoGrab)
                 Text("BonDriver サーバーに別の接続を開き、チャンネルを切り替えながら取得します。視聴には影響しませんが、空きチューナーが1つ必要です。")
                     .font(.caption).foregroundStyle(.secondary)
+                EPGUpdateAgentSettings()
                 Button("番組表のデータを消去") { model.clearEPG() }
                     .disabled(model.currentProfile == nil)
             }
@@ -127,5 +128,66 @@ private struct ServerSettings: View {
         } catch {
             importError = String(describing: error)
         }
+    }
+}
+
+/// On/off for the launch agent that updates the programme guide while BonView is not open.
+private struct EPGUpdateAgentSettings: View {
+    @State private var state = EPGUpdateAgent.state
+    @State private var lastRun = SilentEPGUpdate.LastRun.load()
+    @State private var error: String?
+
+    var body: some View {
+        Toggle("BonView を開いていないときも番組表を更新する", isOn: Binding(
+            get: { state == .on || state == .needsApproval },
+            set: { on in
+                do {
+                    try EPGUpdateAgent.setEnabled(on)
+                    error = nil
+                } catch {
+                    self.error = "\(on ? "登録" : "解除")できませんでした: \(error.localizedDescription)"
+                }
+                refresh()
+            }))
+            .disabled(state == .unavailable)
+            // The state changes outside the app (System Settings, an update run meanwhile).
+            .onAppear { refresh() }
+            .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in refresh() }
+        Group {
+            switch state {
+            case .unavailable:
+                Text("アプリとしてビルドした BonView.app でのみ使えます。")
+            default:
+                Text("1 時間ごと（とログイン時）に確認し、前回の取得から 6 時間以上たった BonDriver の番組表を、画面を表示せずに取得します。BonView の起動中は行いません。空きチューナーが1つ必要です。")
+            }
+        }
+        .font(.caption).foregroundStyle(.secondary)
+        if state == .needsApproval {
+            HStack {
+                Label("システム設定の「ログイン項目」で BonView のバックグラウンドでの実行を許可してください。", systemImage: "exclamationmark.triangle")
+                    .font(.caption)
+                Spacer()
+                Button("ログイン項目を開く") { EPGUpdateAgent.openLoginItemsSettings() }
+            }
+        }
+        if let error {
+            Text(error).font(.caption).foregroundStyle(.red)
+        }
+        if let lastRun {
+            LabeledContent("前回の更新") {
+                VStack(alignment: .trailing, spacing: 2) {
+                    Text(lastRun.date.formatted(date: .abbreviated, time: .shortened))
+                    Text(lastRun.message)
+                        .font(.caption)
+                        .foregroundStyle(lastRun.succeeded ? Color.secondary : Color.red)
+                        .multilineTextAlignment(.trailing)
+                }
+            }
+        }
+    }
+
+    private func refresh() {
+        state = EPGUpdateAgent.state
+        lastRun = SilentEPGUpdate.LastRun.load()
     }
 }
