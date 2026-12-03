@@ -42,12 +42,7 @@ extension AppModel {
             let changed = Self.modificationDate(url) != Self.logoFileDate
             guard changed || !unsaved.isEmpty else { return }
             let store = Self.withEPGFileLock { Self.mergeLogos(unsaved, into: url) }
-            DispatchQueue.main.async {
-                guard let self else { return }
-                var merged = store
-                merged.merge(self.logosUnsaved)
-                if merged != self.logos { self.logos = merged }
-            }
+            DispatchQueue.main.async { self?.adoptSavedLogos(store) }
         }
     }
 
@@ -72,6 +67,32 @@ extension AppModel {
             }
         }
         return store
+    }
+
+    /// Add another device's logos (`CloudGuide`) to the saved file (`epgFileQueue` only): only
+    /// what this device lacks, so two devices with different versions of a logo don't keep
+    /// replacing each other's. Returns what is now saved when that changed it.
+    static func mergeSharedLogos(_ shared: LogoStore) -> LogoStore? {
+        let url = logoURL
+        return withEPGFileLock {
+            let date = modificationDate(url)
+            let saved = (try? Data(contentsOf: url)).flatMap { try? JSONDecoder().decode(LogoStore.self, from: $0) } ?? LogoStore()
+            logoFileDate = date
+            var store = shared
+            store.merge(saved)
+            guard store != saved, let data = try? JSONEncoder().encode(store) else { return nil }
+            try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try? data.write(to: url, options: .atomic)
+            logoFileDate = modificationDate(url)
+            return store
+        }
+    }
+
+    /// Show the saved logos plus what was received since the last write.
+    func adoptSavedLogos(_ saved: LogoStore) {
+        var merged = saved
+        merged.merge(logosUnsaved)
+        if merged != logos { logos = merged }
     }
 
     /// The logo of a service, decoded once per image.

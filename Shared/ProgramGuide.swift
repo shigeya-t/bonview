@@ -245,6 +245,7 @@ extension AppModel {
         }
         epgGrab = p
         saveEPG()
+        exportSharedFiles()
     }
 
     private func handleGrabEvent(_ ev: EPGGrabber.Event, profile: UUID?, offset: Int, generation gen: Int) {
@@ -306,6 +307,7 @@ extension AppModel {
     func epgTick() {
         queueEPG(passiveEPG.takeUpdates())
         logoTick()
+        cloudTick()
         publishEPG()
         checkTunerSharing()
         if epgDirty, Date().timeIntervalSince(epgLastSave) > 300 { saveEPG() }
@@ -420,11 +422,11 @@ extension AppModel {
         }
     }
 
-    private enum EPGFile {
+    enum EPGFile {
         case none, stale, loaded(EPGStore)
     }
 
-    private static func readEPG(_ url: URL) -> EPGFile {
+    static func readEPG(_ url: URL) -> EPGFile {
         // Taken before reading: a write in between is seen as a change next time.
         let date = modificationDate(url)
         guard let data = try? Data(contentsOf: url) else { return .none }
@@ -481,7 +483,7 @@ extension AppModel {
     }
 
     /// Replace `epg` with the saved guide plus what was collected since the last save.
-    private func adoptSavedEPG(_ saved: EPGStore, token: Int) {
+    func adoptSavedEPG(_ saved: EPGStore, token: Int) {
         guard epgLoadToken == token else { return }
         var store = saved
         store.merge(epgUnsaved)
@@ -503,7 +505,23 @@ extension AppModel {
         }
     }
 
-    private static func writeEPG(_ store: EPGStore, to url: URL) {
+    /// Add another device's copy of a profile's guide (`CloudGuide`) to the saved file
+    /// (`epgFileQueue` only). Returns what is now saved when that changed it.
+    static func mergeSharedEPG(_ shared: EPGStore, for profile: UUID) -> EPGStore? {
+        let url = Preferences.epgURL(for: profile)
+        return withEPGFileLock {
+            var store = EPGStore()
+            if case .loaded(let saved) = readEPG(url) { store = saved }
+            let before = store
+            store.mergeShared(shared)
+            store.prune(before: Date().addingTimeInterval(-3 * 3600))
+            guard store != before else { return nil }
+            writeEPG(store, to: url)
+            return store
+        }
+    }
+
+    static func writeEPG(_ store: EPGStore, to url: URL) {
         var store = store
         store.prune(before: Date().addingTimeInterval(-3 * 3600))
         guard let data = try? JSONEncoder().encode(store) else { return }

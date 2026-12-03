@@ -237,6 +237,14 @@ final class AppModel {
     @ObservationIgnored var logoLastSync = Date()
     @ObservationIgnored var logoImageCache: [Data: CGImage] = [:]
 
+    // MARK: Guide and logos shared through iCloud (see CloudGuide.swift)
+
+    @ObservationIgnored var cloudLastImport = Date.distantPast
+    /// The first export a couple of minutes after launch, then hourly.
+    @ObservationIgnored var cloudLastExport = Date().addingTimeInterval(120 - CloudGuide.exportInterval)
+    @ObservationIgnored var cloudWasEnabled = false
+    @ObservationIgnored var cloudQuery: NSMetadataQuery?
+
     // MARK: Audio / video options
     var volume: Double = Preferences.double("volume", default: 0.8) {
         didSet { player.presenter.volume = Float(volume); UserDefaults.standard.set(volume, forKey: "volume") }
@@ -360,6 +368,7 @@ final class AppModel {
             self?.flushOtherEPG()
             self?.addLogos(self?.passiveEPG.takeLogoUpdates() ?? LogoStore())
             self?.syncLogos()
+            self?.exportSharedFiles()
             Self.epgFileQueue.sync {}
         }
         #endif

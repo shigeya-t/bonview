@@ -134,17 +134,20 @@ enum CloudSettings {
 /// Settings section for iCloud sync (macOS settings window, iOS settings screen).
 struct CloudSyncSection: View {
     @State private var enabled = CloudSettings.isEnabled
+    @AppStorage(CloudGuide.enabledKey) private var shareGuide = true
 
     var body: some View {
         Section {
             Toggle("iCloud で設定を同期", isOn: $enabled)
                 .onChange(of: enabled) { _, on in CloudSettings.isEnabled = on }
                 .disabled(!CloudSettings.isAvailable && !enabled)
+            Toggle("番組表と局ロゴも共有", isOn: $shareGuide)
+                .disabled(!enabled || !CloudSettings.isAvailable)
         } header: {
             Text("iCloud")
         } footer: {
             Text(CloudSettings.isAvailable || !enabled
-                 ? "BonDriver サーバー、チャンネル一覧、前回のチャンネル、字幕と番組表の自動取得の設定を、同じ Apple アカウントの Mac・iPhone・iPad で共有します。音量や再生の設定、番組表のデータは端末ごとです。"
+                 ? "BonDriver サーバー、チャンネル一覧、前回のチャンネル、字幕と番組表の自動取得の設定を、同じ Apple アカウントの Mac・iPhone・iPad で共有します。音量や再生の設定は端末ごとです。番組表と局ロゴは iCloud Drive を通して共有し、1 時間ごとと番組表の取得後に送ります（iCloud Drive がオンのときだけ）。"
                  : "このビルドでは iCloud を使えません（iCloud の権限付きで署名した配布版・iOS 版で使えます）。")
                 .font(.caption).foregroundStyle(.secondary)
         }

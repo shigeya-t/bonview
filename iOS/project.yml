@@ -45,6 +45,8 @@ targets:
         product: ChannelScan
       - package: BonView
         product: SettingsSync
+      - package: BonView
+        product: DeviceShare
     settings:
       base:
         PRODUCT_NAME: BonView
