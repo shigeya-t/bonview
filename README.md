@@ -5,7 +5,7 @@
 <h1 align="center">BonView</h1>
 
 <p align="center">
-  Windows / Linux の BonDriver サーバーにネットワーク越しに接続して、<br>
+  Windows / Linux の BonDriver サーバーにネットワーク経由で接続して、<br>
   日本のデジタル放送（ISDB-T / ISDB-S）を macOS で視聴するネイティブアプリ
 </p>
 
