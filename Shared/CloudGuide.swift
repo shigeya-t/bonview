@@ -10,7 +10,9 @@ import TSCore
 /// folder in the container (`DeviceFolders`) when they changed, at most hourly and after a guide
 /// grab, and imports the other devices' copies: guide data with `EPGStore.mergeShared` (per
 /// service, the schedule that reaches further ahead wins), logos only where this device has none.
-/// Merging what came back from another device changes nothing, so devices settle.
+/// Merging what came back from another device changes nothing, so devices settle. Each device
+/// also shares when it last grabbed each profile's guide (`LastGrab.json`), so a device whose guide
+/// comes from another one does not show its own, older grab time (`epgSharedLastGrab`).
 ///
 /// On when iCloud settings sync is on and `iCloudShareGuide` (local, default on) is not off; works
 /// only in builds signed with the iCloud Drive container entitlement (`iCloud.<bundle id>`, the
@@ -61,6 +63,11 @@ enum CloudGuide {
     /// Local key: shared name → modification date of the local file when it was exported.
     private static let exportedKey = "iCloudExportedFiles"
 
+    /// Name of the shared file with this device's last grab time per profile (`[uuid: Date]`).
+    static let lastGrabName = "LastGrab.json"
+    /// Local key: the last-grab times last exported.
+    private static let exportedLastGrabKey = "iCloudExportedLastGrab"
+
     /// Copy this device's guide and logo files to iCloud where they changed since the last export
     /// (`AppModel.epgFileQueue` or `--update-epg`).
     static func exportFiles() {
@@ -97,6 +104,42 @@ enum CloudGuide {
             exported[name] = nil
         }
         defaults.set(exported, forKey: exportedKey)
+        exportLastGrab(to: folders)
+    }
+
+    private static func exportLastGrab(to folders: DeviceFolders) {
+        let defaults = UserDefaults.standard
+        let deleted = Preferences.deletedProfileIDs
+        var grabs: [String: Date] = [:]
+        for p in Preferences.loadProfiles() where !deleted.contains(p.id) {
+            if let d = Preferences.epgLastGrab(for: p.id) { grabs[p.id.uuidString] = d }
+        }
+        let previous = defaults.dictionary(forKey: exportedLastGrabKey) as? [String: Date]
+        guard grabs != previous else { return }
+        do {
+            if grabs.isEmpty {
+                folders.remove(lastGrabName)
+            } else {
+                try folders.write(try JSONEncoder().encode(grabs), as: lastGrabName)
+            }
+            defaults.set(grabs, forKey: exportedLastGrabKey)
+        } catch {
+            log.error("export of \(lastGrabName, privacy: .public) failed: \(error.localizedDescription, privacy: .public)")
+        }
+    }
+
+    /// Record another device's last grab times (`LastGrab.json`) where they are newer than what
+    /// is known. Returns the profiles whose shared time changed.
+    static func importLastGrab(_ data: Data, known: Set<UUID>) -> [UUID: Date] {
+        guard let grabs = try? JSONDecoder().decode([String: Date].self, from: data) else { return [:] }
+        var changed: [UUID: Date] = [:]
+        for (key, date) in grabs {
+            guard let id = UUID(uuidString: key), known.contains(id),
+                  Preferences.epgSharedLastGrab(for: id).map({ date > $0 }) ?? true else { continue }
+            Preferences.setEPGSharedLastGrab(date, for: id)
+            changed[id] = date
+        }
+        return changed
     }
 
     /// The other devices' files that changed since they were last imported (`AppModel.epgFileQueue`).
@@ -180,6 +223,14 @@ extension AppModel {
                           let saved = Self.mergeSharedLogos(shared) else { continue }
                     CloudGuide.log.info("imported logos from \(entry.device, privacy: .public)")
                     DispatchQueue.main.async { self?.adoptSavedLogos(saved) }
+                } else if entry.name == CloudGuide.lastGrabName {
+                    let changed = CloudGuide.importLastGrab(data, known: known)
+                    if let current, let date = changed[current] {
+                        DispatchQueue.main.async {
+                            guard let self, self.epgProfileID == current else { return }
+                            self.epgSharedLastGrab = date
+                        }
+                    }
                 } else if let id = CloudGuide.profileID(ofGuide: entry.name), known.contains(id) {
                     // A copy from a different text decoder version is left for that device to update.
                     guard let shared = try? decoder.decode(EPGStore.self, from: data),

@@ -65,8 +65,9 @@ public final class GuideLibrary {
         defaults.string(forKey: "currentProfile").flatMap(UUID.init(uuidString:))
     }
 
+    /// The last full grab, by this Mac or (shared through iCloud) another device.
     public func lastGrab(for server: UUID) -> Date? {
-        defaults.object(forKey: "epgLastGrab.\(server)") as? Date
+        ["epgLastGrab.", "epgSharedLastGrab."].compactMap { defaults.object(forKey: $0 + server.uuidString) as? Date }.max()
     }
 
     // MARK: Channels

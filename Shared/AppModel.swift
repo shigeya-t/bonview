@@ -195,6 +195,8 @@ final class AppModel {
     private(set) var isGrabbingEPG = false
     /// When the last full grab of the current profile finished.
     var epgLastGrab: Date?
+    /// When another device last grabbed it, as shared through iCloud (`CloudGuide`).
+    var epgSharedLastGrab: Date?
     var epgAutoGrab = Preferences.bool("epgAutoGrab", default: false) {
         didSet { Preferences.set(epgAutoGrab, forKey: "epgAutoGrab") }
     }
