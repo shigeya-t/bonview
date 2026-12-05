@@ -79,6 +79,20 @@ private func titles(_ list: Any?) -> [String] {
         #expect(!json.contains("192.168"))
     }
 
+    @Test func lastGrabIncludesOtherDevices() throws {
+        let f = try Fixture()
+        #expect(f.tools.library.lastGrab(for: f.server) == nil)
+        let own = Fixture.now.addingTimeInterval(-7 * 86400)
+        f.defaults.set(own, forKey: "epgLastGrab.\(f.server)")
+        #expect(f.tools.library.lastGrab(for: f.server) == own)
+        // Another device grabbed it later (shared through iCloud): the newer one counts.
+        let shared = Fixture.now.addingTimeInterval(-3600)
+        f.defaults.set(shared, forKey: "epgSharedLastGrab.\(f.server)")
+        #expect(f.tools.library.lastGrab(for: f.server) == shared)
+        f.defaults.set(own.addingTimeInterval(-60), forKey: "epgSharedLastGrab.\(f.server)")
+        #expect(f.tools.library.lastGrab(for: f.server) == own)
+    }
+
     @Test func channelsFollowUserOrderAndHideSubChannels() throws {
         let f = try Fixture()
         let visible = try f.tools.listChannels([:])["channels"] as! [[String: Any]]

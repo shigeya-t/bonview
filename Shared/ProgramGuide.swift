@@ -395,6 +395,7 @@ extension AppModel {
     func loadEPG(_ profile: ServerProfile) {
         resetEPG(profile: profile.id)
         epgLastGrab = Preferences.epgLastGrab(for: profile.id)
+        epgSharedLastGrab = Preferences.epgSharedLastGrab(for: profile.id)
         epgLastAutoCheck = .distantPast
         epgLoaded = false
         let url = Preferences.epgURL(for: profile.id)
@@ -411,7 +412,9 @@ extension AppModel {
                 switch result {
                 case .stale:
                     Preferences.setEPGLastGrab(nil, for: profile.id)
+                    Preferences.setEPGSharedLastGrab(nil, for: profile.id)
                     self.epgLastGrab = nil
+                    self.epgSharedLastGrab = nil
                 case .loaded(var store):
                     store.merge(self.epg)
                     self.epg = store
@@ -535,7 +538,9 @@ extension AppModel {
         cancelEPGGrab()
         resetEPG(profile: id)
         epgLastGrab = nil
+        epgSharedLastGrab = nil
         Preferences.setEPGLastGrab(nil, for: id)
+        Preferences.setEPGSharedLastGrab(nil, for: id)
         Self.removeEPGFile(for: id)
     }
 
@@ -557,5 +562,14 @@ extension Preferences {
 
     static func setEPGLastGrab(_ date: Date?, for profile: UUID) {
         UserDefaults.standard.set(date, forKey: "epgLastGrab.\(profile)")
+    }
+
+    /// The newest last grab another device shared through iCloud (`CloudGuide`; local).
+    static func epgSharedLastGrab(for profile: UUID) -> Date? {
+        UserDefaults.standard.object(forKey: "epgSharedLastGrab.\(profile)") as? Date
+    }
+
+    static func setEPGSharedLastGrab(_ date: Date?, for profile: UUID) {
+        UserDefaults.standard.set(date, forKey: "epgSharedLastGrab.\(profile)")
     }
 }

@@ -160,7 +160,7 @@ enum Preferences {
 
     /// Everything stored for a deleted profile (removals of synced keys reach iCloud too).
     static func removeData(for profile: UUID) {
-        for prefix in ["scan.", "channelOrder.", "hiddenChannels.", "knownChannels.", "lastChannel.", "lastServices.", "epgLastGrab."] {
+        for prefix in ["scan.", "channelOrder.", "hiddenChannels.", "knownChannels.", "lastChannel.", "lastServices.", "epgLastGrab.", "epgSharedLastGrab."] {
             set(nil, forKey: prefix + profile.uuidString)
         }
         for key in UserDefaults.standard.dictionaryRepresentation().keys where key.hasPrefix("lastService.\(profile).") {

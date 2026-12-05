@@ -310,9 +310,11 @@ private struct GuideStatusBar: View {
             } else {
                 if let err = model.epgGrab?.error ?? model.epgGrab?.warning {
                     Label(err, systemImage: "exclamationmark.triangle").foregroundStyle(.orange).lineLimit(1)
-                } else if let last = model.epgLastGrab {
-                    Text("最終取得: \(EventFormat.day.string(from: last)) \(EventFormat.time.string(from: last))")
+                } else if let last = [model.epgLastGrab, model.epgSharedLastGrab].compactMap({ $0 }).max() {
+                    let elsewhere = last != model.epgLastGrab
+                    Text("最終取得: \(EventFormat.day.string(from: last)) \(EventFormat.time.string(from: last))\(elsewhere ? " (他の端末)" : "")")
                         .foregroundStyle(.secondary)
+                        .lineLimit(1)
                 } else {
                     Text("番組表はまだ取得していません").foregroundStyle(.secondary)
                 }
