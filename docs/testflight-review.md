@@ -36,7 +36,9 @@ scripts/make_demo_ts.py build/review/BonView-demo.ts --seconds 30 --captions --s
 ```
 
 約 64 MB（MPEG-2 1440×1080i + AAC、ARIB の SDT / EIT（番組表 1 日分）/ TOT、字幕と文字スーパー）。
-GitHub のリリースにアセットとして添付するなど、ログインなしでダウンロードできる場所に置き、URL を審査メモに書きます。
+v0.1.12 のリリースにアセットとして添付済みです（ログインなしでダウンロードできます）：
+<https://github.com/shigeya-t/bonview/releases/download/v0.1.12/BonView-demo.ts>（SHA-256 `c7bb9651c3c089da828ec5fc5bb975a8fb5a424c969a42427c504f07a90b367d`）。
+そのリリースを消すとリンクが切れるので、作り直したときは新しいリリースに添付して、審査メモの URL も変えます。
 （`.ts` はリポジトリにはコミットしません。）
 
 ## 4. ベータ版の説明（日本語）
@@ -57,7 +59,8 @@ Because a reviewer will not have such a server, please test with the demo stream
 through exactly the same pipeline (demuxing, decoding, programme information, captions, programme guide):
 
 1. On the device, download the demo file in Safari and save it to Files:
-   <URL of BonView-demo.ts>  (about 64 MB; a generated test pattern with a tone — no broadcast footage)
+   https://github.com/shigeya-t/bonview/releases/download/v0.1.12/BonView-demo.ts
+   (about 64 MB; a generated test pattern with a tone — no broadcast footage)
 2. Open BonView. Tap "設定を開く" (Open settings) in the video area, or the gear button in the row of
    controls below the video.
 3. In Settings, scroll to "ファイル" (File), tap "TSファイルを再生…" (Play TS file…) and pick
