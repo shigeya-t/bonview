@@ -1,0 +1,50 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  Privacy manifest. BonView sends nothing to the developer or third parties: it only talks to the
+  user's own BonDriver server on the LAN and, when enabled, the user's own iCloud.
+  Required-reason APIs:
+    UserDefaults          CA92.1  settings read/written by the app itself (Preferences, AppModel)
+    File timestamp        C617.1  mtimes of the app's own EPG/logo files and its iCloud container
+                                  (ProgramGuide, StationLogo, CloudGuide, DeviceFolders); fstat in libavutil
+    System boot time      35F9.1  ProcessInfo.systemUptime for elapsed-time measurement (timeouts, stall
+                                  detection, rate limits) in TSPlayer, EPGGrabber, TunnelClient, …
+  Update this file when another required-reason API category is used (swift build does not check it).
+-->
+<plist version="1.0">
+<dict>
+	<key>NSPrivacyTracking</key>
+	<false/>
+	<key>NSPrivacyTrackingDomains</key>
+	<array/>
+	<key>NSPrivacyCollectedDataTypes</key>
+	<array/>
+	<key>NSPrivacyAccessedAPITypes</key>
+	<array>
+		<dict>
+			<key>NSPrivacyAccessedAPIType</key>
+			<string>NSPrivacyAccessedAPICategoryUserDefaults</string>
+			<key>NSPrivacyAccessedAPITypeReasons</key>
+			<array>
+				<string>CA92.1</string>
+			</array>
+		</dict>
+		<dict>
+			<key>NSPrivacyAccessedAPIType</key>
+			<string>NSPrivacyAccessedAPICategoryFileTimestamp</string>
+			<key>NSPrivacyAccessedAPITypeReasons</key>
+			<array>
+				<string>C617.1</string>
+			</array>
+		</dict>
+		<dict>
+			<key>NSPrivacyAccessedAPIType</key>
+			<string>NSPrivacyAccessedAPICategorySystemBootTime</string>
+			<key>NSPrivacyAccessedAPITypeReasons</key>
+			<array>
+				<string>35F9.1</string>
+			</array>
+		</dict>
+	</array>
+</dict>
+</plist>
