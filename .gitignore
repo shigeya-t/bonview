@@ -38,3 +38,6 @@ Package.resolved
 
 # Local AI assistant settings
 .claude/settings.local.json
+
+# Real AdMob IDs (iOS/AdMob.xcconfig includes it when present)
+iOS/AdMob.local.xcconfig

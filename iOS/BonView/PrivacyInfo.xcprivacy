@@ -1,8 +1,10 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <!--
-  Privacy manifest. BonView sends nothing to the developer or third parties: it only talks to the
-  user's own BonDriver server on the LAN and, when enabled, the user's own iCloud.
+  Privacy manifest for the app's own code. BonView itself sends nothing to the developer or third
+  parties: it only talks to the user's own BonDriver server on the LAN and, when enabled, the user's
+  own iCloud. The banner ads (Ads.swift) come from the Google Mobile Ads / UMP SDKs, which ship their
+  own privacy manifests (tracking domains, collected data); Xcode merges them into the privacy report.
   Required-reason APIs:
     UserDefaults          CA92.1  settings read/written by the app itself (Preferences, AppModel)
     File timestamp        C617.1  mtimes of the app's own EPG/logo files and its iCloud container

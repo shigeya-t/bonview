@@ -6,6 +6,7 @@ import UniformTypeIdentifiers
 /// Settings sheet: servers, channels, playback, programme guide, files and licences.
 struct SettingsScreen: View {
     @Environment(AppModel.self) private var model
+    @Environment(Ads.self) private var ads
     @Environment(\.dismiss) private var dismiss
     // Kept apart from the presentation flag: the picker resets `isPresented` before it calls
     // the completion handler, which must still know what was being imported.
@@ -98,6 +99,12 @@ struct SettingsScreen: View {
                     Button("TSファイルを再生…") { importKind = .tsFile; showImporter = true }
                 }
 
+                if ads.privacyOptionsRequired {
+                    Section("広告") {
+                        Button("広告のプライバシー設定…") { ads.presentPrivacyOptions() }
+                    }
+                }
+
                 Section {
                     NavigationLink("ライセンス") { LicensesScreen() }
                     LabeledContent("バージョン", value: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "")
@@ -187,6 +194,9 @@ private struct LicensesScreen: View {
                  note: "LGPL 2.1 以降。映像・音声のデコードに使っています。ソースコードは https://ffmpeg.org/releases/ から入手でき、BonView のリリースにも同梱しています。iOS 用のビルド手順（構成オプション）はリポジトリの scripts/build_ffmpeg_ios.sh にあります。",
                  files: ["FFmpeg/LICENSE.md", "FFmpeg/COPYING.LGPLv2.1"]),
             Item(title: "libaribcaption", note: "ARIB 外字の Unicode 対応表 (ISC License)", files: ["Licenses/libaribcaption.txt"]),
+            Item(title: "Google Mobile Ads SDK / User Messaging Platform SDK",
+                 note: "広告の表示と、広告に関する同意の管理に使っています。Google の利用規約に従います（https://developers.google.com/admob/terms）。",
+                 files: []),
             Item(title: "BonDriverProxy_Linux / BonDriverTunnel", note: "プロトコルの実装は各プロジェクト（MIT License）を参考にしています。", files: []),
         ]
     }

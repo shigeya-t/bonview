@@ -367,6 +367,7 @@ iPhone / iPad 用のアプリもあります（iOS / iPadOS 17 以降）。現�
 
 - サーバーの登録、チャンネルスキャン、番組表、字幕・文字スーパー、音声の切り替え、TS ファイルの再生（「ファイル」から）。
 - スクリーンショットと Wake on LAN（ブロードキャストの送信に Apple の許可が必要）は macOS 版のみです。
+- 画面の下に広告（Google AdMob のバナー）を表示します。全画面表示中は表示しません。macOS 版に広告はありません。
 
 **画面**
 
@@ -382,6 +383,7 @@ iPhone / iPad 用のアプリもあります（iOS / iPadOS 17 以降）。現�
 **注意**
 
 - 初めて LAN 上のサーバーに接続するとき、「ローカルネットワーク」へのアクセスの許可を求められます。許可しないと接続できません。
+- 初回の起動時に、広告のためのトラッキングの許可（地域によっては Google の同意画面も）を求められます。許可しなくても、パーソナライズされない広告になるだけで、すべての機能を使えます。
 
 ### TestFlight
 
@@ -389,7 +391,7 @@ iPhone / iPad 用のアプリもあります（iOS / iPadOS 17 以降）。現�
 - ベータ版はビルドごとに 90 日で期限が切れます。新しいビルドは TestFlight アプリから更新してください。
 - 不具合の報告は TestFlight アプリのフィードバック、または GitHub の Issues へお願いします。
 - バージョンは macOS 版と同じ番号です（例: 0.1.3 (4)）。
-- プライバシーポリシー：[docs/privacy.md](docs/privacy.md)（個人情報は収集しません）。外部テストの審査の準備は [docs/testflight-review.md](docs/testflight-review.md) にまとめています。
+- プライバシーポリシー：[docs/privacy.md](docs/privacy.md)（開発者は個人情報を収集しません。iOS 版の広告については Google が端末の情報を受け取ります）。外部テストの審査の準備は [docs/testflight-review.md](docs/testflight-review.md) にまとめています。
 
 ## iCloud での共有
 
@@ -529,6 +531,7 @@ GENERATE_ONLY=1 DEVELOPMENT_TEAM=<チーム ID> scripts/build_ios.sh   # 実機�
 ```
 
 - 実機と Apple シリコンのシミュレーターで動きます。macOS 版と同じモジュール（`BonDriver` / `TSCore` / `MediaCore` / `ChannelScan`）とアプリのモデル（`Shared/`）を使い、画面だけを iOS 用に作っています。
+- 広告は [Google Mobile Ads SDK](https://developers.google.com/admob/ios) と同意管理の UMP SDK を Swift Package Manager で使います（`iOS/project.yml`）。AdMob の ID は `iOS/AdMob.xcconfig` にあり、既定は Google のテスト用 ID です。本番の ID は `iOS/AdMob.local.xcconfig`（コミットしません）に `ADMOB_APP_ID = …` / `ADMOB_BANNER_UNIT_ID = …` と書きます。Debug ビルドは常にテスト広告を表示します。
 - `scripts/build_ffmpeg_ios.sh` が、macOS 版と同じ版・同じ構成の FFmpeg を実機（arm64）とシミュレーター（arm64）向けにビルドし、`build/ffmpeg-ios/lib*.xcframework`（動的フレームワーク）を作ります。アプリの `Frameworks` に同梱します。`Package.swift` はこれがあるときだけ iOS 用に使います。
 
 ### 配布用パッケージを作る
@@ -614,5 +617,6 @@ BonView のソースコードは [MIT License](LICENSE) で公開しています
 - BonDriverProxy のプロトコル実装は [BonDriverProxy_Linux](https://github.com/u-n-k-n-o-w-n/BonDriverProxy_Linux)（MIT License）を、BonDriverTunnel のプロトコル実装は [BonDriverTunnel](https://github.com/xtne6f/BonDriverTunnel)（MIT License）を参考に、Swift で書き直したものです。
 - ARIB 外字（追加記号・追加漢字）の Unicode 対応表は [libaribcaption](https://github.com/xqq/libaribcaption)（ISC 形式のライセンス）のものを使っています（`Sources/TSCore/ARIBGaiji.swift` に著作権表示を記載）。
 - `.app` に同梱する [FFmpeg](https://ffmpeg.org/) は LGPL 2.1 以降のライセンスです（GPL / nonfree の部品は有効にしていません）。動的ライブラリとして `Contents/Frameworks` に置いてあり、差し替えられます。ビルド手順（configure の設定）は `scripts/build_ffmpeg.sh` にあります。改変していないソースは、各リリースに添付しているほか、[ffmpeg.org](https://ffmpeg.org/releases/) からも入手できます。iOS 版も同じ FFmpeg を動的フレームワークとして `BonView.app/Frameworks` に同梱します（`scripts/build_ffmpeg_ios.sh`）。
+- iOS 版は広告の表示に Google Mobile Ads SDK と User Messaging Platform SDK（Google の利用規約に従うバイナリ）を使っています。
 - アプリの「BonView について」に、BonView・FFmpeg・libaribcaption のクレジットを表示します（`macOS/Resources/Credits.html`）。ライセンス文は `BonView.app/Contents/Resources/Licenses/` に入っています。
 - `FFMPEG_PREFIX` で Homebrew の FFmpeg（GPL 構成）を使ってビルドしたバイナリを配布する場合は、GPL の条件に従う必要があります。

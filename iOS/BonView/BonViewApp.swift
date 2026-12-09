@@ -8,6 +8,7 @@ struct BonViewApp: App {
     @Environment(\.scenePhase) private var scenePhase
     @State private var nowPlaying: NowPlaying?
     @State private var pip: PictureInPicture?
+    @State private var ads = Ads()
     /// Keep playing (audio only) when the app goes to the background or the screen is locked.
     @AppStorage("backgroundPlayback") private var backgroundPlayback = true
     /// Whether to reconnect when the app comes back to the foreground.
@@ -22,6 +23,7 @@ struct BonViewApp: App {
             PlayerScreen()
                 .environment(model)
                 .environment(pip)
+                .environment(ads)
                 .onOpenURL { url in
                     // Opened in place from Files (TSFileSource holds the security scope while reading).
                     model.openFile(url)
@@ -40,6 +42,7 @@ struct BonViewApp: App {
                         pip = p
                     }
                     if model.currentProfile != nil, model.state == .idle { model.connect() }
+                    ads.start()
                 }
                 .onChange(of: model.state) { _, state in
                     // Keep the screen on while something is playing.

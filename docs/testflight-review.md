@@ -8,6 +8,9 @@
 - [x] `ITSAppUsesNonExemptEncryption = NO`（`iOS/BonView/Info.plist`）。暗号化は使っていないので、輸出コンプライアンスの質問はアップロード時に自動で済みます。
 - [x] プライバシーマニフェスト `iOS/BonView/PrivacyInfo.xcprivacy`：トラッキングなし、収集データなし、Required Reason API（UserDefaults `CA92.1`、ファイルの日時 `C617.1`、起動からの時間 `35F9.1`）。ほかの種類の API を使うようになったら追記します（未記載だとアップロード後に ITMS-91053 のメールが来ます）。
 - [x] `NSLocalNetworkUsageDescription`、`UIBackgroundModes = audio`（バックグラウンドでの音声再生とピクチャ・イン・ピクチャ）。
+- [x] 広告（Google AdMob のバナー）：`GADApplicationIdentifier`、`SKAdNetworkItems`、`NSUserTrackingUsageDescription`（App Tracking Transparency）。起動時に Google の同意確認（UMP）→ ATT の順に聞いてから広告を読み込みます。SDK 自体のプライバシーマニフェストは SDK に同梱されています。
+- [ ] 本番の AdMob ID を `iOS/AdMob.local.xcconfig`（コミットしない）に書く。無いとテスト広告のまま（Debug ビルドは常にテスト広告）。AdMob の「プライバシーとメッセージ」で、GDPR の同意メッセージと（必要なら）IDFA の説明メッセージを作成・公開する。
+- [ ] App Store Connect の「App のプライバシー」を広告に合わせて更新する（下の 7.）。
 - [x] アプリアイコン 1024×1024（アルファなし）。
 - [ ] `iOS/project.yml` と `macOS/Resources/Info.plist` のバージョン・ビルド番号を上げ、Xcode の Product > Archive → Distribute App → App Store Connect でアップロード（`DEVELOPMENT_TEAM=… GENERATE_ONLY=1 scripts/build_ios.sh` で `.xcodeproj` を作ってから）。
 - [ ] 処理が終わったら、App Store Connect の TestFlight でビルドに ITMS の警告が出ていないことを確認。
@@ -22,6 +25,7 @@
 | プライバシーポリシーの URL（外部テストで必須） | `https://github.com/shigeya-t/bonview/blob/main/docs/privacy.md` |
 | ベータ版 App Review 情報：連絡先 | 氏名・電話番号・メール（審査担当からの連絡用。公開されません） |
 | サインインが必要 | **オフ**（アカウントはありません） |
+| App 内に広告がある | **はい**（Google AdMob のバナー） |
 | 審査メモ | 下の「Review Notes」 |
 
 各言語のテスト内容（What to Test）は、ビルドごとに「テストしてほしいこと」に書きます。
@@ -53,7 +57,8 @@ BonView is a client for the user's own TV tuner server. It connects over the hom
 BonDriverProxy(Ex) or BonDriverTunnel server (open-source software running on the user's Windows/Linux
 PC with a Japanese ISDB-T/S tuner) and plays the MPEG-2 transport stream it sends. The app has no tuner
 support, provides no TV content, does not connect to the internet for content, does no descrambling
-(that happens on the user's server), and has no accounts or in-app purchases.
+(that happens on the user's server), and has no accounts or in-app purchases. It shows a Google AdMob
+banner at the bottom of the screen (not in full screen).
 
 Because a reviewer will not have such a server, please test with the demo stream below, which plays
 through exactly the same pipeline (demuxing, decoding, programme information, captions, programme guide):
@@ -74,10 +79,14 @@ Permissions:
 - Local Network: used only to connect to the server address the user enters (Settings > server list).
 - Background audio (UIBackgroundModes audio): keeps the TV audio playing when the app is in the
   background or the screen is locked; Control Center can pause or change channels.
+- App Tracking Transparency: asked once at first launch (after Google's consent form where one is
+  required) so that AdMob may show personalised ads. Declining only makes ads non-personalised;
+  every feature works either way.
 
 The UI is in Japanese only (the app is for Japanese digital TV).
 Source code: https://github.com/shigeya-t/bonview
-Privacy: no data is collected; settings and guide data stay on the device or the user's own iCloud.
+Privacy: the developer collects no data; settings and guide data stay on the device or the user's own
+iCloud. The Google Mobile Ads SDK collects data for advertising as described in the privacy policy.
 ```
 
 ## 6. 審査で指摘されやすい点
@@ -86,3 +95,16 @@ Privacy: no data is collected; settings and guide data stay on the device or the
 - **5.2.3（第三者の映像の取得）**：利用者が自分で受信した放送を自分の端末で見るためのクライアントで、アプリ自体はコンテンツを提供しない・ダウンロードしないことを審査メモで明記しています。
 - **4.2（最小限の機能）**：サーバー登録・スキャン・番組表・字幕・PiP など、アプリ側の機能が多いことは説明に書いています。
 - **ライセンス**：FFmpeg（LGPL 2.1）は動的フレームワークとして同梱し、ライセンスと入手先は設定 > ライセンスに表示しています。
+
+## 7. App Store Connect：App のプライバシー（広告）
+
+Google Mobile Ads SDK が集めるデータとして、Google の案内（https://developers.google.com/admob/ios/privacy/data-disclosure）に従って申告します。おおむね次のとおりです（SDK の版で変わることがあるので、提出前に案内を確認します）。
+
+| データの種類 | 用途 | ユーザーに関連付け | トラッキング |
+|---|---|---|---|
+| 位置情報：おおよその場所 | 第三者の広告、分析 | いいえ | はい |
+| ID：デバイス ID（IDFA。ATT で許可した場合） | 第三者の広告、分析 | いいえ | はい |
+| 使用状況データ：製品の操作、広告データ | 第三者の広告、分析 | いいえ | はい |
+| 診断：クラッシュデータ、パフォーマンスデータ、その他の診断データ | 第三者の広告、分析 | いいえ | はい |
+
+アプリ自体（BonView のコード）が集めるデータはありません。
