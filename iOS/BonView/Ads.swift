@@ -15,7 +15,7 @@ final class Ads {
     private(set) var privacyOptionsRequired = false
     @ObservationIgnored private var started = false
 
-    private static let log = Logger(subsystem: Bundle.main.bundleIdentifier ?? "BonView", category: "ads")
+    static let log = Logger(subsystem: Bundle.main.bundleIdentifier ?? "BonView", category: "ads")
 
     /// Google's sample banner unit, which always serves test ads.
     private static let testBannerUnitID = "ca-app-pub-3940256099942544/2435281174"
@@ -33,6 +33,11 @@ final class Ads {
     func start() {
         guard !started else { return }
         started = true
+        #if DEBUG
+        // App Store screenshots (docs/app-store-review.md): launch with `-BonViewScreenshots YES` for no
+        // consent / ATT prompts and no test banner, which only Simulators and Debug builds would show.
+        if UserDefaults.standard.bool(forKey: "BonViewScreenshots") { return }
+        #endif
         Task { await run() }
     }
 
@@ -92,7 +97,8 @@ final class Ads {
     }
 }
 
-/// Anchored adaptive banner for a given width; takes no space until the SDK may load ads.
+/// Anchored adaptive banner for a given width (the standard size, 50–90 pt high: the large one took about
+/// 125 pt of an iPhone's panel); takes no space until the SDK may load ads.
 struct AdBanner: View {
     @Environment(Ads.self) private var ads
     var width: CGFloat
@@ -101,24 +107,65 @@ struct AdBanner: View {
         if ads.isReady, width >= 300 {
             // Whole points, so small layout changes don't make a new banner (and a new request).
             let w = width.rounded(.down)
-            let size = largeAnchoredAdaptiveBanner(width: w)
-            BannerContainer(adSize: size)
-                .frame(width: size.size.width, height: size.size.height)
-                .frame(maxWidth: .infinity)
+            // Deprecated in SDK 13 in favour of the large size, which is too tall under the picture.
+            LoadedBanner(adSize: currentOrientationAnchoredAdaptiveBanner(width: w))
                 .id(w)
         }
     }
 }
 
+/// Keeps the banner out of the layout until an ad has arrived, so an unfilled request (common before the
+/// app is approved in AdMob, or offline) leaves no empty slot. Once shown it stays: a later refresh that
+/// fails keeps the previous ad on screen.
+private struct LoadedBanner: View {
+    let adSize: AdSize
+    @State private var hasAd = false
+
+    var body: some View {
+        let size = adSize.size
+        // The banner view always has its full size (the SDK expects that); the slot around it is clipped
+        // to nothing until then.
+        Color.clear
+            .frame(maxWidth: .infinity)
+            .frame(height: hasAd ? size.height : 0)
+            .overlay(alignment: .top) {
+                BannerContainer(adSize: adSize) {
+                    withAnimation { hasAd = true }
+                }
+                .frame(width: size.width, height: size.height)
+            }
+            .clipped()
+    }
+}
+
 private struct BannerContainer: UIViewRepresentable {
     let adSize: AdSize
+    var didReceiveAd: () -> Void
+
+    func makeCoordinator() -> Coordinator { Coordinator() }
 
     func makeUIView(context: Context) -> BannerView {
         let banner = BannerView(adSize: adSize)
         banner.adUnitID = Ads.bannerUnitID
+        context.coordinator.didReceiveAd = didReceiveAd
+        banner.delegate = context.coordinator
         banner.load(Request())
         return banner
     }
 
-    func updateUIView(_ uiView: BannerView, context: Context) {}
+    func updateUIView(_ uiView: BannerView, context: Context) {
+        context.coordinator.didReceiveAd = didReceiveAd
+    }
+
+    final class Coordinator: NSObject, BannerViewDelegate {
+        var didReceiveAd: () -> Void = {}
+
+        func bannerViewDidReceiveAd(_ bannerView: BannerView) {
+            didReceiveAd()
+        }
+
+        func bannerView(_ bannerView: BannerView, didFailToReceiveAdWithError error: Error) {
+            Ads.log.notice("banner: \(error.localizedDescription, privacy: .public)")
+        }
+    }
 }

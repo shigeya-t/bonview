@@ -391,7 +391,7 @@ iPhone / iPad 用のアプリもあります（iOS / iPadOS 17 以降）。現�
 - ベータ版はビルドごとに 90 日で期限が切れます。新しいビルドは TestFlight アプリから更新してください。
 - 不具合の報告は TestFlight アプリのフィードバック、または GitHub の Issues へお願いします。
 - バージョンは macOS 版と同じ番号です（例: 0.1.3 (4)）。
-- プライバシーポリシー：[docs/privacy.md](docs/privacy.md)（開発者は個人情報を収集しません。iOS 版の広告については Google が端末の情報を受け取ります）。外部テストの審査の準備は [docs/testflight-review.md](docs/testflight-review.md) にまとめています。
+- プライバシーポリシー：[docs/privacy.md](docs/privacy.md)（開発者は個人情報を収集しません。iOS 版の広告については Google が端末の情報を受け取ります）。外部テストの審査の準備は [docs/testflight-review.md](docs/testflight-review.md)、App Store 申請の準備は [docs/app-store-review.md](docs/app-store-review.md) にまとめています。サポート：[docs/support.md](docs/support.md)。
 
 ## iCloud での共有
 

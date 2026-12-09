@@ -15,6 +15,8 @@ struct PanelView: View {
     }
 
     @AppStorage("panelTab") private var tab: Tab = .channel
+    /// Beside the picture (wide layouts) rather than under it.
+    var besidePicture = false
     var openSettings: () -> Void = {}
 
     var body: some View {
@@ -27,12 +29,35 @@ struct PanelView: View {
             .labelsHidden()
             .padding(.horizontal, 12)
             .padding(.vertical, 8)
+            let leadingMargin: CGFloat? = besidePicture ? 16 : nil
             switch tab {
-            case .channel: ChannelListView()
+            case .channel: ChannelListView().environment(\.panelLeadingMargin, leadingMargin)
             case .program: ProgramInfoView()
-            case .audio: AudioCaptionView()
-            case .info: InfoPanel()
+            // Forms have no leading margin of their own there, so a content margin sets it.
+            case .audio: AudioCaptionView().contentMargins(.leading, leadingMargin, for: .scrollContent)
+            case .info: InfoPanel().contentMargins(.leading, leadingMargin, for: .scrollContent)
             }
+        }
+    }
+}
+
+extension EnvironmentValues {
+    /// Leading margin for the panel's lists and forms, or nil for the system's. Beside the picture the panel
+    /// touches no screen edge on the leading side, so the system's margin there is small or none (8 pt for
+    /// lists and none for forms on iPad, none for either on the iPhone Duo's inner screen). The trailing
+    /// side keeps the system's margin, which is already right next to a screen edge or a vertical bar.
+    @Entry var panelLeadingMargin: CGFloat? = nil
+}
+
+/// Applies `panelLeadingMargin` to list rows (iOS 26: setting one edge needs the newer `listRowInsets`).
+private struct PanelRowLeadingMargin: ViewModifier {
+    @Environment(\.panelLeadingMargin) private var margin
+
+    func body(content: Content) -> some View {
+        if #available(iOS 26, *), let margin {
+            content.listRowInsets(.leading, margin)
+        } else {
+            content
         }
     }
 }
@@ -148,6 +173,7 @@ struct ChannelListView: View {
             if entries.isEmpty {
                 Text("すべてのチャンネルが非表示です。「編集」から表示を切り替えられます。")
                     .font(.callout).foregroundStyle(.secondary)
+                    .modifier(PanelRowLeadingMargin())
             }
             ForEach(spaces, id: \.self) { space in
                 let items = entries.filter { $0.channel.spaceName == space }
@@ -158,6 +184,7 @@ struct ChannelListView: View {
                     }
                     .onMove { from, to in model.moveEntries(ids, from: from, to: to) }
                 }
+                .modifier(PanelRowLeadingMargin())
             }
             Section {
                 HStack {
@@ -169,6 +196,7 @@ struct ChannelListView: View {
                 }
                 .buttonStyle(.borderless)
             }
+            .modifier(PanelRowLeadingMargin())
         }
         .listStyle(.plain)
     }
@@ -232,6 +260,7 @@ struct ChannelListView: View {
                     scanButton.buttonStyle(.borderless)
                 }
             }
+            .modifier(PanelRowLeadingMargin())
             ForEach(model.spaces) { space in
                 Section(space.name) {
                     ForEach(space.channels) { ch in
@@ -250,6 +279,7 @@ struct ChannelListView: View {
                         .buttonStyle(.plain)
                     }
                 }
+                .modifier(PanelRowLeadingMargin())
             }
         }
         .listStyle(.plain)
