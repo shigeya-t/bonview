@@ -9,14 +9,21 @@ options:
 settings:
   base:
     SWIFT_VERSION: "5"
-    MARKETING_VERSION: "0.1.13"
-    CURRENT_PROJECT_VERSION: "20"
+    MARKETING_VERSION: "0.1.14"
+    CURRENT_PROJECT_VERSION: "21"
     DEVELOPMENT_TEAM: ${DEVELOPMENT_TEAM}
     # The FFmpeg XCFrameworks are arm64 only (devices and Apple silicon Simulators).
     EXCLUDED_ARCHS[sdk=iphonesimulator*]: x86_64
 packages:
   BonView:
     path: ..
+  # AdMob banner (iOS only) and Google's consent SDK (UMP).
+  GoogleMobileAds:
+    url: https://github.com/googleads/swift-package-manager-google-mobile-ads.git
+    from: "13.13.0"
+  GoogleUserMessagingPlatform:
+    url: https://github.com/googleads/swift-package-manager-google-user-messaging-platform.git
+    from: "3.1.0"
 targets:
   BonViewiOS:
     type: application
@@ -47,6 +54,12 @@ targets:
         product: SettingsSync
       - package: BonView
         product: DeviceShare
+      - package: GoogleMobileAds
+      - package: GoogleUserMessagingPlatform
+    # ADMOB_APP_ID / ADMOB_BANNER_UNIT_ID: Google's test IDs unless iOS/AdMob.local.xcconfig sets real ones.
+    configFiles:
+      Debug: AdMob.xcconfig
+      Release: AdMob.xcconfig
     settings:
       base:
         PRODUCT_NAME: BonView

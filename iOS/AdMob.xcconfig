@@ -1,0 +1,9 @@
+// AdMob IDs for the iOS app. These are Google's sample IDs, which always serve test ads.
+// For a release, put the real ones in iOS/AdMob.local.xcconfig (not checked in):
+//   ADMOB_APP_ID = ca-app-pub-XXXXXXXXXXXXXXXX~YYYYYYYYYY
+//   ADMOB_BANNER_UNIT_ID = ca-app-pub-XXXXXXXXXXXXXXXX/ZZZZZZZZZZ
+// Debug builds always request the test banner unit (AdConsent.bannerUnitID), whatever is set here.
+ADMOB_APP_ID = ca-app-pub-3940256099942544~1458002511
+ADMOB_BANNER_UNIT_ID = ca-app-pub-3940256099942544/2435281174
+
+#include? "AdMob.local.xcconfig"

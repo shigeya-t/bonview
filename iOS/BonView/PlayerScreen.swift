@@ -13,6 +13,7 @@ import TSCore
 struct PlayerScreen: View {
     @Environment(AppModel.self) private var model
     @Environment(PictureInPicture.self) private var pip: PictureInPicture?
+    @Environment(Ads.self) private var ads
     @Environment(\.verticalSizeClass) private var verticalSizeClass
     @State private var sheet: Sheet?
     @State private var controlsVisible = true
@@ -47,7 +48,12 @@ struct PlayerScreen: View {
                             ControlBar(sheet: $sheet, isFullScreen: false, toggleFullScreen: enterFullScreen)
                         }
                         Divider()
-                        PanelView(openSettings: { sheet = .settings }).frame(width: min(380, geo.size.width * 0.36))
+                        let panelWidth = min(380, geo.size.width * 0.36)
+                        VStack(spacing: 0) {
+                            PanelView(openSettings: { sheet = .settings })
+                            AdBanner(width: panelWidth)
+                        }
+                        .frame(width: panelWidth)
                     }
                 } else {
                     VStack(spacing: 0) {
@@ -55,6 +61,7 @@ struct PlayerScreen: View {
                         ControlBar(sheet: $sheet, isFullScreen: false, toggleFullScreen: enterFullScreen)
                         Divider()
                         PanelView(openSettings: { sheet = .settings })
+                        AdBanner(width: geo.size.width)
                     }
                 }
             }
@@ -80,7 +87,7 @@ struct PlayerScreen: View {
         }
         .sheet(item: $sheet) { s in
             switch s {
-            case .settings: SettingsScreen().environment(model)
+            case .settings: SettingsScreen().environment(model).environment(ads)
             case .guide: GuideScreen().environment(model)
             }
         }
