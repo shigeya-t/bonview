@@ -50,7 +50,7 @@ struct PlayerScreen: View {
                         Divider()
                         let panelWidth = min(380, geo.size.width * 0.36)
                         VStack(spacing: 0) {
-                            PanelView(openSettings: { sheet = .settings })
+                            PanelView(besidePicture: true, openSettings: { sheet = .settings })
                             AdBanner(width: panelWidth)
                         }
                         .frame(width: panelWidth)

@@ -1,5 +1,7 @@
 # TestFlight 外部テストの審査（Beta App Review）の準備
 
+App Store への申請は [app-store-review.md](app-store-review.md) にまとめています（審査メモ・デモ映像・App のプライバシーはこのページと共通）。
+
 一般向けの招待リンク（外部テスター）を出すには、ビルドごとではなく**バージョンごとに最初の 1 回** Beta App Review が必要です。
 内部テスター（App Store Connect のチームメンバー）だけなら審査は不要です。
 
