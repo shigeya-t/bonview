@@ -100,13 +100,24 @@ iCloud. The Google Mobile Ads SDK collects data for advertising as described in 
 
 ## 7. App Store Connect：App のプライバシー（広告）
 
-Google Mobile Ads SDK が集めるデータとして、Google の案内（https://developers.google.com/admob/ios/privacy/data-disclosure）に従って申告します。おおむね次のとおりです（SDK の版で変わることがあるので、提出前に案内を確認します）。
+ビルドに入っている SDK のプライバシーマニフェスト（`PrivacyInfo.xcprivacy`）の申告どおりに答えます。Apple はビルドのプライバシーレポートをこのマニフェストから作るので、これと食い違わないようにします。
+Google の案内（https://developers.google.com/admob/ios/privacy/data-disclosure）は文章での説明で、関連付けやトラッキングの有無はマニフェストのほうが正確です。
+SDK の版で変わるので、SDK を上げたら提出前にアーカイブから読み直します：
+
+```bash
+for f in $(find build/ios/BonView.xcarchive -name PrivacyInfo.xcprivacy); do echo "== $f"; plutil -p "$f" | grep -E 'NSPrivacyCollectedDataType"|Linked|Tracking"|Purpose[A-Z]'; done
+```
+
+Google Mobile Ads SDK 13.13 と UMP SDK の申告（App Store Connect に入力済み、2026-12-09）：
 
 | データの種類 | 用途 | ユーザーに関連付け | トラッキング |
 |---|---|---|---|
-| 位置情報：おおよその場所 | 第三者の広告、分析 | いいえ | はい |
-| ID：デバイス ID（IDFA。ATT で許可した場合） | 第三者の広告、分析 | いいえ | はい |
-| 使用状況データ：製品の操作、広告データ | 第三者の広告、分析 | いいえ | はい |
-| 診断：クラッシュデータ、パフォーマンスデータ、その他の診断データ | 第三者の広告、分析 | いいえ | はい |
+| ID：デバイス ID（IDFA。ATT で許可した場合） | 第三者の広告、デベロッパの広告、分析 | はい | はい |
+| 位置情報：おおよその場所 | 第三者の広告、デベロッパの広告、分析、App の機能（UMP） | はい | いいえ |
+| 使用状況データ：製品の操作 | 第三者の広告、デベロッパの広告、分析、App の機能（UMP） | はい | いいえ |
+| 使用状況データ：広告データ | 第三者の広告、デベロッパの広告、分析 | はい | いいえ |
+| 診断：クラッシュデータ | 分析 | いいえ | いいえ |
+| 診断：パフォーマンスデータ | 第三者の広告、デベロッパの広告、分析、App の機能（UMP） | いいえ | いいえ |
+| 診断：その他の診断データ | 第三者の広告、デベロッパの広告、分析 | いいえ | いいえ |
 
 アプリ自体（BonView のコード）が集めるデータはありません。
