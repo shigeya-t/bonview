@@ -9,13 +9,13 @@
   日本のデジタル放送（ISDB-T / ISDB-S）を macOS で視聴するネイティブアプリ
 </p>
 
-<p align="center">
-  <a href="https://apps.apple.com/jp/app/bonview/id6838749673"><img src="https://toolbox.marketingtools.apple.com/api/v2/badges/download-on-the-app-store/black/ja-jp" height="54" alt="App Store からダウンロード"></a>
-</p>
-
 ---
 
 BonView は、チューナーをつないだ Windows / Linux マシンの **BonDriverProxy(Ex)** または **BonDriverTunnel** に LAN 経由で接続し、届いた MPEG-2 TS を Mac 上でデコードして表示します。Mac 側にドライバーやカードリーダーは要りません。iPhone / iPad 版は [App Store](https://apps.apple.com/jp/app/bonview/id6838749673) で配布しています。
+
+<p>
+  <a href="https://apps.apple.com/jp/app/bonview/id6838749673"><img src="https://toolbox.marketingtools.apple.com/api/v2/badges/download-on-the-app-store/black/ja-jp" height="54" alt="App Store からダウンロード"></a>
+</p>
 
 <p align="center">
   <img src="docs/images/screenshot-channels.png" width="800" alt="BonView: チャンネル一覧（チャンネルスキャン後）">
