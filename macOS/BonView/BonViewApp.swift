@@ -52,7 +52,7 @@ struct BonViewApp: App {
         .defaultSize(width: 1100, height: 720)
 
         Settings {
-            SettingsView().environment(model)
+            SettingsView().environment(model).environment(AppUpdater.shared)
         }
     }
 }
@@ -85,6 +85,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // Also behave as a regular app when launched via `swift run` (no bundle).
         NSApp.setActivationPolicy(.regular)
         NSApp.activate(ignoringOtherApps: true)
+        AppUpdater.shared.start()
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
@@ -95,6 +96,10 @@ struct AppCommands: Commands {
     @Environment(\.openWindow) private var openWindow
 
     var body: some Commands {
+        CommandGroup(after: .appInfo) {
+            Button("アップデートを確認…") { AppUpdater.shared.checkNow() }
+                .disabled(AppUpdater.shared.manifestURL == nil)
+        }
         CommandGroup(replacing: .newItem) {
             Button("TSファイルを開く…") { openFile() }.keyboardShortcut("o")
         }

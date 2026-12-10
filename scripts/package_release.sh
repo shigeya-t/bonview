@@ -4,6 +4,10 @@
 #   ffmpeg-<ffmpeg version>.tar.xz       the unmodified FFmpeg source of those dylibs (LGPL §6)
 #   FFmpeg-SOURCE.txt                    where the source and the build settings are
 #   SHA256SUMS.txt
+#   BonView-update.json                  what the app's update check reads (macOS/BonView/AppUpdater.swift):
+#                                        version, build, the zip's URL / SHA-256 / size; only for notarized
+#                                        builds (the app installs nothing else). Its name and the repository
+#                                        come from BonViewUpdateManifestURL in macOS/Resources/Info.plist.
 # Attach every file in build/release/ to the GitHub release; the command is printed at the end.
 #
 # Signing and notarization (so Gatekeeper opens the downloaded app without warnings), first match wins:
@@ -177,6 +181,31 @@ BonView.app/Contents/Frameworks, used under the GNU Lesser General Public Licens
 EOF
 
 (cd "$OUT" && shasum -a 256 "$ZIP" "ffmpeg-$FFV.tar.xz" FFmpeg-SOURCE.txt > SHA256SUMS.txt)
+
+# Update manifest, served as https://github.com/<repo>/releases/latest/download/<name>: the app compares
+# `build` with its own CFBundleVersion, downloads the zip and checks the hash, signature and notarization.
+UPDATE_URL=$(/usr/libexec/PlistBuddy -c "Print :BonViewUpdateManifestURL" macOS/Resources/Info.plist)
+if (( ${#NOTARY_ARGS} )) && [[ "$UPDATE_URL" == https://github.com/*/releases/latest/download/* ]]; then
+  REPO=${${UPDATE_URL#https://github.com/}%%/releases/*}
+  BUILD=$(/usr/libexec/PlistBuddy -c "Print :CFBundleVersion" macOS/Resources/Info.plist)
+  MIN_OS=$(/usr/libexec/PlistBuddy -c "Print :LSMinimumSystemVersion" macOS/Resources/Info.plist)
+  VERSION=$VERSION BUILD=$BUILD MIN_OS=$MIN_OS REPO=$REPO ARCH=$ARCH ZIP=$ZIP \
+    SHA=$(shasum -a 256 "$OUT/$ZIP" | cut -d' ' -f1) SIZE=$(stat -f %z "$OUT/$ZIP") \
+    python3 -c '
+import json, os
+e = os.environ
+tag = "v" + e["VERSION"]
+repo = "https://github.com/" + e["REPO"]
+print(json.dumps({
+    "version": e["VERSION"], "build": int(e["BUILD"]), "minimumSystemVersion": e["MIN_OS"],
+    "releaseURL": f"{repo}/releases/tag/{tag}",
+    "notesURL": "https://api.github.com/repos/" + e["REPO"] + "/releases/tags/" + tag,
+    "downloads": [{"arch": e["ARCH"], "url": f"{repo}/releases/download/{tag}/" + e["ZIP"],
+                   "sha256": e["SHA"], "size": int(e["SIZE"])}],
+}, indent=2, ensure_ascii=False))' > "$OUT/${UPDATE_URL##*/}"
+else
+  echo "note: no update manifest (not notarized, or BonViewUpdateManifestURL is not a GitHub latest-release URL)" >&2
+fi
 ls -l "$OUT"
 echo
 if [[ "$SIGN_IDENTITY" == "-" ]]; then echo "Signature: ad-hoc (not for distribution)"

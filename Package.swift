@@ -60,10 +60,12 @@ let package = Package(
         .target(name: "SettingsSync"),
         // Guide and logo files shared between devices through an iCloud Drive folder (one subfolder per device).
         .target(name: "DeviceShare"),
+        // macOS app updates: the release manifest, download, code signature checks and the bundle swap.
+        .target(name: "AppUpdate"),
         // macOS app. macOS/BonView/Shared is a symlink to Shared/, the app code the iOS app
         // (iOS/project.yml) compiles too.
         .executableTarget(name: "BonView", dependencies: ["BonDriver", "TSCore", "MediaCore", "ChannelScan", "SettingsSync",
-                                                         "DeviceShare"],
+                                                         "DeviceShare", "AppUpdate"],
                           path: "macOS/BonView"),
         .executableTarget(name: "bdpcat", dependencies: ["BonDriver", "TSCore", "ChannelScan"]),
         // Read-only MCP server (stdio) over the programme guide and channel list the app saved.
@@ -75,6 +77,7 @@ let package = Package(
         .testTarget(name: "ChannelScanTests", dependencies: ["ChannelScan", "BonDriver", "TSCore"]),
         .testTarget(name: "SettingsSyncTests", dependencies: ["SettingsSync"]),
         .testTarget(name: "DeviceShareTests", dependencies: ["DeviceShare"]),
+        .testTarget(name: "AppUpdateTests", dependencies: ["AppUpdate"]),
         .testTarget(name: "GuideMCPTests", dependencies: ["GuideMCP", "TSCore", "ChannelScan"]),
     ] + iosFFmpegTargets,
     swiftLanguageModes: [.v5]
