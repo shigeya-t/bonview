@@ -11,7 +11,7 @@
 
 ---
 
-BonView は、チューナーをつないだ Windows / Linux マシンの **BonDriverProxy(Ex)** または **BonDriverTunnel** に LAN 経由で接続し、届いた MPEG-2 TS を Mac 上でデコードして表示します。Mac 側にドライバーやカードリーダーは要りません。iPhone / iPad 版は [App Store](https://apps.apple.com/jp/app/bonview/id6838749673) で配布しています。
+BonView は、チューナーをつないだ Windows / Linux マシンの **BonDriverProxy(Ex)** または **BonDriverTunnel** に LAN 経由で接続し、届いた MPEG-2 TS を Mac 上でデコードして表示します。Mac 側にドライバーやカードリーダーは要りません。iPhone / iPad 版は [App Store](https://apps.apple.com/jp/app/bonview/id6838749673) で配布しています（広告が表示されます）。
 
 <p>
   <a href="https://apps.apple.com/jp/app/bonview/id6838749673"><img src="https://toolbox.marketingtools.apple.com/api/v2/badges/download-on-the-app-store/black/ja-jp" height="54" alt="App Store からダウンロード"></a>
@@ -90,7 +90,7 @@ flowchart LR
 |---|---|
 | OS | macOS 14 Sonoma 以降（配布版は Apple シリコン専用。Intel Mac は[ソースからビルド](#macos-版をビルドする)してください） |
 | サーバー | BonDriverProxyEx / BonDriverProxy / BonDriverProxy_Linux / BonDriverTunnel のいずれか |
-| iPhone / iPad | iOS / iPadOS 17 以降（[App Store](https://apps.apple.com/jp/app/bonview/id6838749673)、[iPhone / iPad 版](#iphone--ipad-版)） |
+| iPhone / iPad | iOS / iPadOS 17 以降（[App Store](https://apps.apple.com/jp/app/bonview/id6838749673)、広告が表示されます。[iPhone / iPad 版](#iphone--ipad-版)） |
 
 [Releases](https://github.com/shigeya-t/bonview/releases) から `BonView-<版>-macOS-arm64.zip` をダウンロードし、展開した `BonView.app` を「アプリケーション」フォルダに移して開いてください。
 
@@ -366,7 +366,7 @@ launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/local.bonview.update-epg
 
 ## iPhone / iPad 版
 
-iPhone / iPad 用のアプリを [App Store](https://apps.apple.com/jp/app/bonview/id6838749673) で配布しています（iOS / iPadOS 17 以降）。
+iPhone / iPad 用のアプリを [App Store](https://apps.apple.com/jp/app/bonview/id6838749673) で配布しています（iOS / iPadOS 17 以降。広告が表示されます）。
 
 <p>
   <a href="https://apps.apple.com/jp/app/bonview/id6838749673"><img src="https://toolbox.marketingtools.apple.com/api/v2/badges/download-on-the-app-store/black/ja-jp" height="54" alt="App Store からダウンロード"></a>
