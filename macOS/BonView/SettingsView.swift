@@ -9,6 +9,7 @@ struct SettingsView: View {
         TabView {
             ServerSettings().tabItem { Label("BonDriver", systemImage: "antenna.radiowaves.left.and.right") }
             PlaybackSettings().tabItem { Label("再生", systemImage: "play.rectangle") }
+            UpdateSettings().tabItem { Label("アップデート", systemImage: "arrow.down.circle") }
         }
         .frame(width: 620, height: 440)
     }

@@ -92,6 +92,7 @@ flowchart LR
 
 - Developer ID で署名し、Apple の公証（notarization）を受けているので、そのまま開けます。
 - デコードに使う [FFmpeg](https://ffmpeg.org/) 9.0.2 はアプリに同梱しているので、別にインストールする必要はありません。
+- 0.1.15 からは、新しいバージョンが出ると BonView が知らせ、そのままインストールして開き直せます（1日1回確認。**BonView > アップデートを確認…** でいつでも確認でき、設定の「アップデート」タブで自動確認を止められます）。ダウンロードしたアプリは、同じ開発者の Developer ID で署名され公証済みであることを確かめてから入れ替えます。「アプリケーション」フォルダなど、書き込める場所に置いてください。
 
 ## サーバー側の準備
 
@@ -540,7 +541,9 @@ GENERATE_ONLY=1 DEVELOPMENT_TEAM=<チーム ID> scripts/build_ios.sh   # 実機�
 NOTARY_PROFILE=bonview-notary DEVELOPMENT_TEAM=<チーム ID> scripts/package_release.sh
 ```
 
-`build/release/` に、アプリの zip、同梱した FFmpeg のソース（`ffmpeg-<版>.tar.xz`）、その説明（`FFmpeg-SOURCE.txt`）、`SHA256SUMS.txt` を作ります。LGPL の条件を満たすため、GitHub のリリースにはこれらをすべて添付してください（アップロードはしません。最後に `gh release create` のコマンドを表示します）。
+`build/release/` に、アプリの zip、同梱した FFmpeg のソース（`ffmpeg-<版>.tar.xz`）、その説明（`FFmpeg-SOURCE.txt`）、`SHA256SUMS.txt`、アプリの更新確認が読む `BonView-update.json` を作ります。LGPL の条件を満たすため、GitHub のリリースにはこれらをすべて添付してください（アップロードはしません。最後に `gh release create` のコマンドを表示します）。
+
+アプリは `Info.plist` の `BonViewUpdateManifestURL`（`https://github.com/<リポジトリ>/releases/latest/download/BonView-update.json`、最新のリリースに添付したもの）を読み、自分の `CFBundleVersion` より新しいビルドがあれば知らせます。インストールでは zip の SHA-256、バンドル ID、ビルド番号、実行中のアプリと同じチームの Developer ID 署名と公証を確かめてから、終了時にアプリを入れ替えて開き直します。フォークで配布するときは `BonViewUpdateManifestURL` を自分のリポジトリに変えてください。アドホック署名のビルドは自動では確認・インストールしません。
 
 配布する `.app` は Developer ID で署名し（Hardened Runtime）、Apple の公証を受けて staple します。そうしないと、ダウンロードしたアプリを Gatekeeper がブロックします。準備は次の 2 つです。
 
