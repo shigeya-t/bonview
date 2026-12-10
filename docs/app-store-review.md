@@ -17,9 +17,10 @@ TestFlight の外部テスト（[testflight-review.md](testflight-review.md)）�
 ### AdMob
 
 - [ ] EEA・英国にも配信する場合は、AdMob の「プライバシーとメッセージ」で GDPR メッセージを公開する（日本のみの配信なら不要）。
-- [ ] **app-ads.txt**：AdMob は App Store の「マーケティング URL」（ストアの「デベロッパの Web サイト」）のホスト名の直下 `https://<ホスト名>/app-ads.txt` を見に行きます。
-  `github.com/shigeya-t/bonview` では直下に置けないので、GitHub Pages のユーザーサイト（リポジトリ `shigeya-t.github.io`）を作って `app-ads.txt` を置き、
-  マーケティング URL を `https://shigeya-t.github.io/` 以下にします。中身は AdMob の「アプリ > app-ads.txt > 設定方法」に表示される 1 行
+- [x] **app-ads.txt**：AdMob は App Store の「マーケティング URL」（ストアの「デベロッパの Web サイト」）のホスト名の直下 `https://<ホスト名>/app-ads.txt` を見に行きます。
+  `github.com/shigeya-t/bonview` では直下に置けないので、GitHub Pages のユーザーサイト（リポジトリ `shigeya-t.github.io`）に `app-ads.txt` と案内ページを置きました
+  （2026-12-10、<https://shigeya-t.github.io/app-ads.txt>）。
+- [ ] 次のバージョンの申請で、マーケティング URL を `https://shigeya-t.github.io/` にする（公開済みのバージョンでは変えられません）。中身は AdMob の「アプリ > app-ads.txt > 設定方法」に表示される 1 行
   （`google.com, pub-…, DIRECT, f08c47fec0942fa0`）。無くても広告は出ますが、AdMob が「未確認」と警告し、収益が下がることがあります。
 - [ ] 公開後、AdMob の「アプリの設定」でアプリを App Store に紐付ける（ストアに出てから検索できるようになります）。
 
@@ -48,7 +49,7 @@ TestFlight の外部テスト（[testflight-review.md](testflight-review.md)）�
 | 説明（4000 文字まで） | 下の「説明」 |
 | キーワード（100 文字まで、カンマ区切り） | `テレビ,地デジ,BS,CS,番組表,字幕,BonDriverProxy,BonDriverTunnel,TS,ISDB,PiP,ライブ` |
 | サポート URL | `https://github.com/shigeya-t/bonview/blob/main/docs/support.md` |
-| マーケティング URL | app-ads.txt を置くサイト（上の AdMob 参照）。用意できるまでは `https://github.com/shigeya-t/bonview` |
+| マーケティング URL | `https://shigeya-t.github.io/`（app-ads.txt を置いたサイト。上の AdMob 参照） |
 | 著作権 | `2026 <氏名または屋号>`（ストアに表示されます） |
 | バージョンのリリース | 「手動でリリース」（承認後、App Store Connect でリリースを押すまで公開されない） |
 | 価格と配信状況 | 無料。配信国・地域は**日本のみ**（日本の放送用で UI も日本語のみ。EU に出さなければ DSA のトレーダー情報も不要） |
