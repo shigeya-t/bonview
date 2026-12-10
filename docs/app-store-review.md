@@ -19,9 +19,9 @@ TestFlight の外部テスト（[testflight-review.md](testflight-review.md)）�
 - [ ] EEA・英国にも配信する場合は、AdMob の「プライバシーとメッセージ」で GDPR メッセージを公開する（日本のみの配信なら不要）。
 - [x] **app-ads.txt**：AdMob は App Store の「マーケティング URL」（ストアの「デベロッパの Web サイト」）のホスト名の直下 `https://<ホスト名>/app-ads.txt` を見に行きます。
   `github.com/shigeya-t/bonview` では直下に置けないので、GitHub Pages のユーザーサイト（リポジトリ `shigeya-t.github.io`）に `app-ads.txt` と案内ページを置きました
-  （2026-12-10、<https://shigeya-t.github.io/app-ads.txt>）。
-- [ ] 次のバージョンの申請で、マーケティング URL を `https://shigeya-t.github.io/` にする（公開済みのバージョンでは変えられません）。中身は AdMob の「アプリ > app-ads.txt > 設定方法」に表示される 1 行
+  （2026-12-10、<https://shigeya-t.github.io/app-ads.txt>）。中身は AdMob の「アプリ > app-ads.txt > 設定方法」に表示される 1 行
   （`google.com, pub-…, DIRECT, f08c47fec0942fa0`）。無くても広告は出ますが、AdMob が「未確認」と警告し、収益が下がることがあります。
+- [ ] 0.1.15 の申請で、マーケティング URL を `https://shigeya-t.github.io/` にする（公開済みのバージョンでは変えられません。下の「0.1.15 の申請」）。
 - [ ] 公開後、AdMob の「アプリの設定」でアプリを App Store に紐付ける（ストアに出てから検索できるようになります）。
 
 ### App Store Connect
@@ -88,6 +88,27 @@ BonView は、LAN 上の BonDriverProxy(Ex) / BonDriverTunnel サーバーに接
 ### このバージョンの新機能（2 回目以降の提出で入力）
 
 初回は不要です。以降は GitHub リリースノートの iOS の項目を短くまとめます。
+
+#### 0.1.15 の申請（2026-12-10、ビルド 0.1.15 (23) をアップロード済み）
+
+iOS 版のアプリの中身は 0.1.14 (22) と同じです（0.1.15 の変更は Mac 版の自動アップデートだけ）。
+このバージョンの目的は、公開済みのバージョンでは変えられないマーケティング URL を app-ads.txt のサイトにすることです。
+
+App Store Connect での手順：
+
+1. 「App Store」タブの左上「+」→「iOS App」でバージョン `0.1.15` を追加。
+2. 「ビルド」にビルド 0.1.15 (23) を選ぶ（TestFlight で処理が終わり、ITMS の警告がないことを確認してから）。
+3. **マーケティング URL** を `https://shigeya-t.github.io/` に変更。
+4. 「このバージョンの新機能」に下の文を入力。説明・キーワード・スクリーンショット・年齢制限・App のプライバシーは 0.1.14 から引き継がれるので変更不要。
+5. 「審査用に追加」→「審査へ提出」。追加の質問が出たら 0.1.14 と同じ回答（輸出コンプライアンスは `ITSAppUsesNonExemptEncryption = NO` で回答済み）。
+6. 公開後、AdMob の「アプリ > app-ads.txt」で「アップデートを確認」を押し、「検証済み」になることを確認する（最大 24 時間）。
+
+このバージョンの新機能：
+
+```text
+・アプリの動作に変更はありません。
+・App Store に「デベロッパの Web サイト」を追加しました。
+```
 
 ## 4. コンテンツ配信権（Content Rights）
 
