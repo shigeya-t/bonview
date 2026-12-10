@@ -11,7 +11,11 @@
 
 ---
 
-BonView は、チューナーをつないだ Windows / Linux マシンの **BonDriverProxy(Ex)** または **BonDriverTunnel** に LAN 経由で接続し、届いた MPEG-2 TS を Mac 上でデコードして表示します。Mac 側にドライバーやカードリーダーは要りません。iPhone / iPad 版もあります。
+BonView は、チューナーをつないだ Windows / Linux マシンの **BonDriverProxy(Ex)** または **BonDriverTunnel** に LAN 経由で接続し、届いた MPEG-2 TS を Mac 上でデコードして表示します。Mac 側にドライバーやカードリーダーは要りません。iPhone / iPad 版は [App Store](https://apps.apple.com/jp/app/bonview/id6838749673) で配布しています（広告が表示されます）。
+
+<p>
+  <a href="https://apps.apple.com/jp/app/bonview/id6838749673"><img src="https://toolbox.marketingtools.apple.com/api/v2/badges/download-on-the-app-store/black/ja-jp" height="54" alt="App Store からダウンロード"></a>
+</p>
 
 <p align="center">
   <img src="docs/images/screenshot-channels.png" width="800" alt="BonView: チャンネル一覧（チャンネルスキャン後）">
@@ -86,7 +90,7 @@ flowchart LR
 |---|---|
 | OS | macOS 14 Sonoma 以降（配布版は Apple シリコン専用。Intel Mac は[ソースからビルド](#macos-版をビルドする)してください） |
 | サーバー | BonDriverProxyEx / BonDriverProxy / BonDriverProxy_Linux / BonDriverTunnel のいずれか |
-| iPhone / iPad | iOS / iPadOS 17 以降（[iPhone / iPad 版](#iphone--ipad-版)） |
+| iPhone / iPad | iOS / iPadOS 17 以降（[App Store](https://apps.apple.com/jp/app/bonview/id6838749673)、広告が表示されます。[iPhone / iPad 版](#iphone--ipad-版)） |
 
 [Releases](https://github.com/shigeya-t/bonview/releases) から `BonView-<版>-macOS-arm64.zip` をダウンロードし、展開した `BonView.app` を「アプリケーション」フォルダに移して開いてください。
 
@@ -362,7 +366,11 @@ launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/local.bonview.update-epg
 
 ## iPhone / iPad 版
 
-iPhone / iPad 用のアプリもあります（iOS / iPadOS 17 以降）。現在は TestFlight でベータ版をテストしています（App Store では配布していません）。
+iPhone / iPad 用のアプリを [App Store](https://apps.apple.com/jp/app/bonview/id6838749673) で配布しています（iOS / iPadOS 17 以降。広告が表示されます）。
+
+<p>
+  <a href="https://apps.apple.com/jp/app/bonview/id6838749673"><img src="https://toolbox.marketingtools.apple.com/api/v2/badges/download-on-the-app-store/black/ja-jp" height="54" alt="App Store からダウンロード"></a>
+</p>
 
 **できること**
 
@@ -386,11 +394,10 @@ iPhone / iPad 用のアプリもあります（iOS / iPadOS 17 以降）。現�
 - 初めて LAN 上のサーバーに接続するとき、「ローカルネットワーク」へのアクセスの許可を求められます。許可しないと接続できません。
 - 初回の起動時に、広告のためのトラッキングの許可（地域によっては Google の同意画面も）を求められます。許可しなくても、パーソナライズされない広告になるだけで、すべての機能を使えます。
 
-### TestFlight
+### 入手とサポート
 
-- 参加するには、iPhone / iPad に Apple の [TestFlight](https://apps.apple.com/jp/app/testflight/id899247664) アプリを入れ、招待リンクを開きます。一般向けの招待リンクは準備ができたらここに載せます。
-- ベータ版はビルドごとに 90 日で期限が切れます。新しいビルドは TestFlight アプリから更新してください。
-- 不具合の報告は TestFlight アプリのフィードバック、または GitHub の Issues へお願いします。
+- [App Store](https://apps.apple.com/jp/app/bonview/id6838749673) からインストールしてください。新しいバージョンは App Store から更新されます。
+- 不具合の報告は GitHub の Issues へお願いします。
 - バージョンは macOS 版と同じ番号です（例: 0.1.3 (4)）。
 - プライバシーポリシー：[docs/privacy.md](docs/privacy.md)（開発者は個人情報を収集しません。iOS 版の広告については Google が端末の情報を受け取ります）。外部テストの審査の準備は [docs/testflight-review.md](docs/testflight-review.md)、App Store 申請の準備は [docs/app-store-review.md](docs/app-store-review.md) にまとめています。サポート：[docs/support.md](docs/support.md)。
 
@@ -410,7 +417,7 @@ iPhone / iPad 用のアプリもあります（iOS / iPadOS 17 以降）。現�
 - 同じ番組について内容が食い違うときは、より先の日時まで番組表が届いている側のデータを使います。
 
 > [!NOTE]
-> iCloud を使うには、iCloud の権限付きで署名したアプリが必要です。配布版と TestFlight 版は対応しています。`scripts/bundle.sh` で作るアドホック署名の Mac 版は iCloud を使えず、設定はその Mac だけに保存されます。自分でビルドする場合は [iCloud を有効にしてビルドする](#icloud-を有効にしてビルドする) を参照してください。
+> iCloud を使うには、iCloud の権限付きで署名したアプリが必要です。Mac の配布版と App Store 版は対応しています。`scripts/bundle.sh` で作るアドホック署名の Mac 版は iCloud を使えず、設定はその Mac だけに保存されます。自分でビルドする場合は [iCloud を有効にしてビルドする](#icloud-を有効にしてビルドする) を参照してください。
 
 ## 番組表の MCP サーバー
 
