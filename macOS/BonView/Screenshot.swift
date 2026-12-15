@@ -15,13 +15,8 @@ extension AppModel {
         let size = CGSize(width: video.width, height: video.height)
         let content = ZStack {
             Image(decorative: video, scale: 1).resizable()
-            if withCaptions {
-                switch captionStyle {
-                case .broadcast: CaptionPlaneView(frame: captionFrame, videoSize: size)
-                case .simple: CaptionOverlay(lines: captionFrame.lines, videoSize: size)
-                }
-            }
-            CaptionPlaneView(frame: superimposeFrame, videoSize: size)
+            CaptionLayers(caption: captionFrame, superimpose: superimposeFrame, showCaptions: withCaptions,
+                          style: captionStyle, videoSize: size)
         }
         .frame(width: size.width, height: size.height)
         let renderer = ImageRenderer(content: content)

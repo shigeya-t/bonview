@@ -23,10 +23,7 @@ struct ChannelScanScreen: View {
         }
         .onAppear {
             if model.scan?.finished == true { model.scan = nil }
-            // Default: spaces never scanned before (or all, on the first scan).
-            let scanned = Set(model.scannedChannels.map(\.space))
-            let fresh = model.spaces.map(\.index).filter { !scanned.contains($0) }
-            selected = Set(fresh.isEmpty ? model.spaces.map(\.index) : fresh)
+            selected = model.defaultScanSpaces
         }
     }
 
@@ -81,18 +78,7 @@ struct ChannelScanScreen: View {
                 }
             }
             Section("見つかったチャンネル") {
-                ForEach(scan.found) { ch in
-                    VStack(alignment: .leading, spacing: 2) {
-                        HStack {
-                            Text(ch.channelName).monospacedDigit()
-                            Text(ch.spaceName).font(.caption).foregroundStyle(.secondary)
-                            Spacer()
-                            Text(String(format: "TSID 0x%04X", ch.transportStreamID)).font(.caption).foregroundStyle(.secondary).monospacedDigit()
-                        }
-                        Text(ch.services.filter(\.isViewable).map(\.displayName).joined(separator: "、"))
-                            .font(.callout)
-                    }
-                }
+                ForEach(scan.found) { ScannedChannelRow(channel: $0) }
             }
         }
         .toolbar {

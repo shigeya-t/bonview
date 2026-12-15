@@ -22,10 +22,7 @@ struct ChannelScanView: View {
         .frame(width: 460, height: 420)
         .onAppear {
             if model.scan?.finished == true { model.scan = nil }
-            // Default: spaces never scanned before (or all, on the first scan).
-            let scanned = Set(model.scannedChannels.map(\.space))
-            let fresh = model.spaces.map(\.index).filter { !scanned.contains($0) }
-            selected = Set(fresh.isEmpty ? model.spaces.map(\.index) : fresh)
+            selected = model.defaultScanSpaces
         }
     }
 
@@ -73,18 +70,7 @@ struct ChannelScanView: View {
                     Text("\(scan.current) を確認中… (\(scan.index + 1)/\(scan.total))")
                 }
             }
-            List(scan.found) { ch in
-                VStack(alignment: .leading, spacing: 2) {
-                    HStack {
-                        Text(ch.channelName).monospacedDigit()
-                        Text(ch.spaceName).font(.caption).foregroundStyle(.secondary)
-                        Spacer()
-                        Text(String(format: "TSID 0x%04X", ch.transportStreamID)).font(.caption).foregroundStyle(.secondary).monospacedDigit()
-                    }
-                    Text(ch.services.filter(\.isViewable).map(\.displayName).joined(separator: "、"))
-                        .font(.callout)
-                }
-            }
+            List(scan.found) { ScannedChannelRow(channel: $0) }
             .listStyle(.bordered)
             HStack {
                 Spacer()

@@ -110,16 +110,9 @@ struct PlayerScreen: View {
             VideoView(displayLayer: model.player.presenter.displayLayer)
             // While the picture is in the PiP window, the system draws a placeholder here.
             if pip?.isActive != true {
-                if model.showCaptions {
-                    switch model.captionStyle {
-                    case .broadcast: CaptionPlaneView(frame: model.captionFrame, videoSize: model.nativeVideoSize)
-                    case .simple: CaptionOverlay(lines: model.captionFrame.lines, videoSize: model.nativeVideoSize)
-                    }
-                }
-                // Superimpose (emergency / news flashes) is shown regardless of the caption setting.
-                CaptionPlaneView(frame: model.superimposeFrame, videoSize: model.nativeVideoSize)
+                CaptionLayers(model)
             }
-            StateOverlay(sheet: $sheet)
+            PlayerStateOverlay(openSettings: { sheet = .settings })
         }
         .clipped()
     }
@@ -380,54 +373,6 @@ struct ControlBar: View {
 }
 
 /// Connection state, scrambling and channel lock messages over the picture.
-private struct StateOverlay: View {
-    @Environment(AppModel.self) private var model
-    @Binding var sheet: PlayerScreen.Sheet?
-
-    var body: some View {
-        switch model.state {
-        case .idle where model.profiles.isEmpty:
-            message("BonDriverProxy サーバーが未登録です", button: "設定を開く") { sheet = .settings }
-        case .idle:
-            message("切断されています", button: "接続") { model.connect() }
-        case .connecting:
-            ProgressView("接続中…").controlSize(.large).tint(.white).foregroundStyle(.white)
-        case .failed(let msg):
-            message(msg, button: "再接続") { model.connect() }
-        case .connected where model.isScanning:
-            ProgressView("チャンネルスキャン中…").controlSize(.large).tint(.white).foregroundStyle(.white)
-        case .connected where model.channelLocked:
-            banner("チャンネルがロックされています（他のクライアントが使用中）")
-        case .connected where model.isScrambled:
-            banner("スクランブルが解除されていません。サーバー側でB25デコードを有効にしてください。")
-        case .connected where model.isTuning:
-            ProgressView().controlSize(.large).tint(.white)
-        default:
-            EmptyView()
-        }
-    }
-
-    private func message(_ text: String, button: String, action: @escaping () -> Void) -> some View {
-        VStack(spacing: 12) {
-            Text(text).foregroundStyle(.white).multilineTextAlignment(.center).font(.callout)
-            Button(button, action: action).buttonStyle(.borderedProminent)
-        }
-        .padding(24)
-    }
-
-    private func banner(_ text: String) -> some View {
-        VStack {
-            Text(text)
-                .font(.callout)
-                .padding(.horizontal, 12).padding(.vertical, 6)
-                .background(.black.opacity(0.7), in: RoundedRectangle(cornerRadius: 6))
-                .foregroundStyle(.yellow)
-                .padding(.top, 12)
-            Spacer()
-        }
-        .padding(.horizontal)
-    }
-}
 
 /// Programme guide sheet (the guide view is shared with the macOS app).
 private struct GuideScreen: View {
