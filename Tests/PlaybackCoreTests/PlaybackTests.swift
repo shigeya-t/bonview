@@ -82,3 +82,13 @@ import TSCore
         print("PlaybackTests: shown \(shown), dropped \(presenter.droppedPictures), median lateness \(median), fallback output \(presenter.isUsingFallbackOutput)")
     }
 }
+
+@Suite struct DualMonoLabelTests {
+    @Test func labelsUseLanguagesWhenKnown() {
+        #expect(DualMonoMode.allCases == [.both, .main, .sub])  // the Android state's order (raw values)
+        #expect(DualMonoMode.allCases.map { $0.label(languages: nil) } == ["主+副", "主音声", "副音声"])
+        #expect(DualMonoMode.allCases.map { $0.label(languages: nil, short: true) } == ["主+副", "主", "副"])
+        let names = (main: "日本語", sub: "英語")
+        #expect(DualMonoMode.allCases.map { $0.label(languages: names) } == ["主+副", "日本語", "英語"])
+    }
+}

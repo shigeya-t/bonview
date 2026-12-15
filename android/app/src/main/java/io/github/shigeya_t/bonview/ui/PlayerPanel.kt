@@ -15,14 +15,18 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.FilterChip
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.VolumeMute
+import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.PrimaryTabRow
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
+import androidx.compose.material3.Slider
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
@@ -34,6 +38,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -80,12 +86,12 @@ fun PlayerPanel(
 @Composable
 private fun ProgramTab(state: SessionState, modifier: Modifier) {
   Column(modifier.verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-    val present = state.present
-    if (present == null) {
+    if (state.present == null && state.following == null) {
       Text("番組情報はまだありません", color = MaterialTheme.colorScheme.onSurfaceVariant)
       return@Column
     }
-    EventSection("放送中", present)
+    // The next programme also when the present one is not known (yet), as in the Apple apps.
+    state.present?.let { EventSection("放送中", it) }
     state.following?.let { EventSection("次の番組", it) }
   }
 }
@@ -117,24 +123,26 @@ private fun AudioCaptionTab(state: SessionState, model: PlayerModel, modifier: M
   val language by model.captionLanguage.collectAsState()
   val audioIndex by model.audioIndex.collectAsState()
   val dualMono by model.dualMono.collectAsState()
+  val volume by model.volume.collectAsState()
+  val muted by model.muted.collectAsState()
   Column(modifier.verticalScroll(rememberScrollState()).padding(vertical = 8.dp)) {
     if (state.audioCount >= 2) {
       PanelHeader("音声")
-      Row(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        for (i in 0 until state.audioCount) {
-          FilterChip(selected = i == audioIndex, onClick = { model.selectAudio(i) }, label = { Text("音声${i + 1}") })
-        }
+      for (i in 0 until state.audioCount) {
+        RadioRow(state.audioLabels.getOrNull(i) ?: "音声${i + 1}", selected = i == audioIndex, enabled = true) { model.selectAudio(i) }
       }
     }
     if (state.status.dualMono) {
       PanelHeader("二重音声")
       SingleChoiceSegmentedButtonRow(Modifier.padding(horizontal = 16.dp)) {
-        val labels = listOf("主+副", "主", "副")
-        labels.forEachIndexed { i, l ->
+        // 主 / 副 / 主+副 as in the Apple apps (modes: 0 主+副, 1 主, 2 副).
+        val modes = listOf(1, 2, 0)
+        val fallback = listOf("主+副", "主音声", "副音声")
+        modes.forEachIndexed { i, mode ->
           SegmentedButton(
-            selected = dualMono == i, onClick = { model.setDualMono(i) },
-            shape = SegmentedButtonDefaults.itemShape(i, labels.size),
-          ) { Text(l) }
+            selected = dualMono == mode, onClick = { model.setDualMono(mode) },
+            shape = SegmentedButtonDefaults.itemShape(i, modes.size),
+          ) { Text(state.dualMonoLabels.getOrNull(mode) ?: fallback[mode], maxLines = 1) }
         }
       }
     }
@@ -161,6 +169,22 @@ private fun AudioCaptionTab(state: SessionState, model: PlayerModel, modifier: M
         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
         modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
       )
+    }
+    PanelHeader("音量")
+    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+      Icon(Icons.AutoMirrored.Filled.VolumeMute, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+      Slider(
+        value = volume, onValueChange = model::setVolume, valueRange = 0f..1f,
+        modifier = Modifier.weight(1f).padding(horizontal = 8.dp).semantics { contentDescription = "音量" },
+      )
+      Icon(Icons.AutoMirrored.Filled.VolumeUp, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+    Row(
+      Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
+      verticalAlignment = Alignment.CenterVertically,
+    ) {
+      Text("消音", Modifier.weight(1f))
+      Switch(checked = muted, onCheckedChange = { if (it != muted) model.toggleMute() })
     }
   }
 }

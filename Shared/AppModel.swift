@@ -260,13 +260,8 @@ final class AppModel {
 
     /// Label of a 二重音声 choice; uses the languages from the EIT when they are known (日本語 / 英語).
     func dualMonoLabel(_ mode: DualMonoMode, short: Bool = false) -> String {
-        let tag = selection?.audio?.componentTag
-        let names = presentEvent?.audioComponents.first { $0.componentTag == tag && tag != nil }?.dualMonoNames
-        switch (mode, names) {
-        case (.main, let n?): return n.main
-        case (.sub, let n?): return n.sub
-        default: return short ? mode.shortLabel : mode.label
-        }
+        mode.label(languages: AudioComponent.dualMonoNames(of: selection?.audio, in: presentEvent?.audioComponents ?? []),
+                   short: short)
     }
     var hardwareDecoding = Preferences.bool("hardwareDecoding", default: true) {
         didSet { player.setHardwareDecoding(hardwareDecoding); UserDefaults.standard.set(hardwareDecoding, forKey: "hardwareDecoding") }

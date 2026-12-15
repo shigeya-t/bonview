@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -37,10 +38,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import io.github.shigeya_t.bonview.Ads
 import io.github.shigeya_t.bonview.BuildConfig
+import io.github.shigeya_t.bonview.DeinterlaceMode
 import io.github.shigeya_t.bonview.NativeCore
 import io.github.shigeya_t.bonview.PlayerModel
 import io.github.shigeya_t.bonview.ServerProfile
@@ -63,6 +66,7 @@ fun SettingsScreen(
   val scanned by model.scanned.collectAsState()
   val autoGrab by model.epgAutoGrab.collectAsState()
   val backgroundPlayback by model.backgroundPlayback.collectAsState()
+  val deinterlace by model.deinterlace.collectAsState()
   val currentId by model.currentProfileId.collectAsState()
   val state by model.state.collectAsState()
   Scaffold(
@@ -145,6 +149,25 @@ fun SettingsScreen(
           )
         }
         Switch(checked = backgroundPlayback, onCheckedChange = model::setBackgroundPlayback)
+      }
+      Text(
+        "インターレース解除",
+        Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp),
+      )
+      Text(
+        "地上デジタルや BS の 1080i の番組で使います。29.97p にすると、なめらかさと引き換えに処理が軽くなり、電池の減りと発熱が抑えられます",
+        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.padding(horizontal = 16.dp),
+      )
+      for (mode in DeinterlaceMode.entries) {
+        Row(
+          Modifier.fillMaxWidth().selectable(selected = deinterlace == mode, role = Role.RadioButton) { model.setDeinterlace(mode) }
+            .padding(horizontal = 8.dp),
+          verticalAlignment = Alignment.CenterVertically,
+        ) {
+          RadioButton(selected = deinterlace == mode, onClick = null, modifier = Modifier.padding(8.dp))
+          Text(mode.label)
+        }
       }
       HorizontalDivider()
       SectionHeader("情報")
