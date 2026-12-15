@@ -76,6 +76,11 @@ When bumping FFmpeg, update `FFMPEG_VERSION`/`FFMPEG_SHA256` in `build_ffmpeg.sh
 
 - **Android 17 (targetSdk 37) blocks the local network** without the runtime permission `ACCESS_LOCAL_NETWORK`:
   a TCP connect to the server just times out. The app declares and requests it before connecting.
+- **Android emulator UI timings are dominated by the ad banner's WebView.** Every frame of the window redraws
+  it (`WebViewFunctor::drawGl`): about 100 ms with `-gpu host`, 1–3 s on an AVD without a GPU
+  (`hw.gpu.enabled=no` → SwiftShader / lavapipe), where stopping playback looked like a main-thread freeze
+  and raised ANRs (`NativeCore.disconnect` itself returns in under 1 ms). Measure UI performance with
+  `emulator -gpu host` and the banner hidden (`--ez BonViewScreenshots true`): frames are then about 17 ms.
 - **The core must build for Android, without the full Foundation.** `CoreSupport`, `BonDriver`, `TSCore` and
   `ChannelScan` (and `PlaybackCore`) are cross-compiled with the Swift SDK for Android (`scripts/build_android_core.sh --test`), and there
   they import only `FoundationEssentials` (+ `Dispatch`): the full Foundation brings ICU, about 40 MB per ABI in an
