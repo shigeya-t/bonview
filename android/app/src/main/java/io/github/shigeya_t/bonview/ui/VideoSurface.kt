@@ -4,7 +4,6 @@ import android.content.Context
 import android.opengl.GLSurfaceView
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
@@ -15,8 +14,6 @@ import androidx.lifecycle.LifecycleEventObserver
 import io.github.shigeya_t.bonview.NativeCore
 import io.github.shigeya_t.bonview.PlayerModel
 import io.github.shigeya_t.bonview.SessionState
-import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.map
 import javax.microedition.khronos.egl.EGLConfig
 import javax.microedition.khronos.opengles.GL10
 
@@ -67,9 +64,7 @@ private class VideoGLView(context: Context, session: Long) : GLSurfaceView(conte
 fun VideoSurface(model: PlayerModel, modifier: Modifier = Modifier) {
   val lifecycle = LocalLifecycleOwner.current.lifecycle
   val holder = remember { arrayOfNulls<VideoGLView>(1) }
-  val connected by remember(model) {
-    model.state.map { it.connection == SessionState.Connection.CONNECTED }.distinctUntilChanged()
-  }.collectAsState(initial = model.state.value.connection == SessionState.Connection.CONNECTED)
+  val connected by model.stateOf { it.connection == SessionState.Connection.CONNECTED }
   AndroidView(
     factory = { VideoGLView(it, model.session).also { v -> holder[0] = v } },
     modifier = modifier,
