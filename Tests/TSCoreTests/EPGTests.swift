@@ -338,3 +338,27 @@ enum EITBuilder {
         #expect(collector.takeUpdates().eventCount == 3)
     }
 }
+
+@Suite struct BroadcastDayTests {
+    private func jst(_ s: String) -> Date {
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.timeZone = TimeZone(identifier: "Asia/Tokyo")
+        f.dateFormat = "yyyy-MM-dd HH:mm:ss"
+        return f.date(from: s)!
+    }
+
+    @Test func broadcastDayStartsAt0400JST() {
+        #expect(AribTime.broadcastDayStart(for: jst("2026-12-16 04:00:00")) == jst("2026-12-16 04:00:00"))
+        #expect(AribTime.broadcastDayStart(for: jst("2026-12-16 23:59:59")) == jst("2026-12-16 04:00:00"))
+        #expect(AribTime.broadcastDayStart(for: jst("2026-12-17 03:59:59")) == jst("2026-12-16 04:00:00"))
+        #expect(AribTime.broadcastDayStart(for: jst("2027-01-01 00:30:00")) == jst("2026-12-31 04:00:00"))
+        #expect(AribTime.broadcastDayStart(for: jst("1969-12-31 12:00:00")) == jst("1969-12-31 04:00:00"))
+    }
+
+    @Test func genreNames() {
+        #expect(ProgramGenre.name(0) == "ニュース/報道")
+        #expect(ProgramGenre.name(11) == "福祉")
+        #expect(ProgramGenre.name(0x0F) == nil && ProgramGenre.name(nil) == nil)
+    }
+}

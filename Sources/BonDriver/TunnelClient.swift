@@ -22,16 +22,14 @@ public final class TunnelClient: BonDriver, @unchecked Sendable {
     public let config: TunnelConfig
     /// Called on the polling thread. May be set while streaming (lock-protected).
     public var tsHandler: ((Data) -> Void)? {
-        get { handlerLock.lock(); defer { handlerLock.unlock() }; return _tsHandler }
-        set { handlerLock.lock(); _tsHandler = newValue; handlerLock.unlock() }
+        get { handlers.ts }
+        set { handlers.ts = newValue }
     }
     public var errorHandler: ((BonDriverError) -> Void)? {
-        get { handlerLock.lock(); defer { handlerLock.unlock() }; return _errorHandler }
-        set { handlerLock.lock(); _errorHandler = newValue; handlerLock.unlock() }
+        get { handlers.error }
+        set { handlers.error = newValue }
     }
-    private let handlerLock = Lock()
-    private var _tsHandler: ((Data) -> Void)?
-    private var _errorHandler: ((BonDriverError) -> Void)?
+    private let handlers = DriverHandlers()
     /// IBonDriver version reported by the server (1–3).
     public private(set) var interfaceVersion: UInt32 = 0
 
@@ -226,7 +224,7 @@ public final class TunnelClient: BonDriver, @unchecked Sendable {
                         return (try s.readExactly(Int(n) - 4), remain)
                     }
                     if !data.isEmpty { self.tsHandler?(data) }
-                    let now = ProcessInfo.processInfo.systemUptime
+                    let now = monotonicSeconds()
                     if now - lastSignal >= 1 {
                         lastSignal = now
                         let bits = try self.dword("GSig")

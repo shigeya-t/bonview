@@ -515,6 +515,14 @@ public enum AribTime {
         return Date(timeIntervalSince1970: TimeInterval(seconds))
     }
 
+    /// Start (04:00 JST) of the broadcast day containing `date`: the 番組表's day runs 04:00–28:00.
+    /// Plain arithmetic, as JST has no daylight saving time.
+    public static func broadcastDayStart(for date: Date) -> Date {
+        let shift: TimeInterval = (9 - 4) * 3600 // the broadcast day starts at 19:00 UTC
+        let days = ((date.timeIntervalSince1970 + shift) / 86_400).rounded(.down)
+        return Date(timeIntervalSince1970: days * 86_400 - shift)
+    }
+
     public static func duration(bcd b: [UInt8]) -> TimeInterval? {
         guard b.count == 3, !b.allSatisfy({ $0 == 0xFF }) else { return nil }
         guard let h = bcd(b[0], max: 99), let m = bcd(b[1], max: 59), let s = bcd(b[2], max: 59) else { return nil }

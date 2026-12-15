@@ -77,31 +77,15 @@ extension AppModel {
     /// Physical channels to visit: those of the visible channel list entries, in list order,
     /// each limited to its visible services (hidden sub-channels often carry no schedule).
     private func epgChannels() -> [ScannedChannel] {
-        Self.epgChannels(visibleEntries)
+        ChannelEntry.channels(of: visibleEntries)
     }
 
     /// The same for a profile that is not current, from its saved scan and channel list settings.
     static func epgChannels(profile id: UUID) -> [ScannedChannel] {
         let scan = Preferences.scanResult(for: id)
         let hidden = Preferences.hiddenEntries(for: id)
-        let all = scan.flatMap { ch in ch.services.filter(\.isViewable).map { ScannedEntry(channel: ch, service: $0) } }
-        let entries = ChannelListOrder.sorted(all, order: Preferences.channelOrder(for: id), id: \.id)
-        return epgChannels(entries.filter { !hidden.contains($0.id) })
-    }
-
-    private static func epgChannels(_ entries: [ScannedEntry]) -> [ScannedChannel] {
-        var order: [String] = []
-        var byID: [String: ScannedChannel] = [:]
-        for e in entries {
-            if byID[e.channel.id] == nil {
-                order.append(e.channel.id)
-                var ch = e.channel
-                ch.services = []
-                byID[e.channel.id] = ch
-            }
-            byID[e.channel.id]!.services.append(e.service)
-        }
-        return order.compactMap { byID[$0] }
+        let entries = ChannelEntry.entries(of: scan, order: Preferences.channelOrder(for: id))
+        return ChannelEntry.channels(of: entries.filter { !hidden.contains($0.id) })
     }
 
     /// One BonDriver to walk in a grab: the current profile, then other profiles (other
@@ -329,7 +313,7 @@ extension AppModel {
               let watching = scannedChannels.first(where: { $0.space == cur.space && $0.channel == cur.index })?.transportStreamID,
               watching != grabbing, passiveEPG.actualTransportStreamID == grabbing else { return }
         cancelEPGGrab()
-        epgGrab?.error = "視聴中のチューナーが使われたため番組表の取得を中止しました (空きチューナーが必要です)"
+        epgGrab?.error = EPGGrabber.tunerTakenMessage
         let service = selection?.serviceID
         currentChannel = nil
         tune(cur, service: service)

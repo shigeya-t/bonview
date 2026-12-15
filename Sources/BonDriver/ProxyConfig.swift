@@ -80,19 +80,9 @@ public struct ProxyConfig: Codable, Hashable, Sendable {
         }
     }
 
-    /// Parse the original `.ini` (Windows) / `.conf` (Linux) format. `[SECTION]` headers and
-    /// `;` comments are ignored, the first occurrence of each key wins (same as the original).
+    /// Parse the original `.ini` (Windows) / `.conf` (Linux) format (see `INIValues`).
     public static func parse(_ text: String) throws -> ProxyConfig {
-        var values: [String: String] = [:]
-        for raw in text.split(whereSeparator: \.isNewline) {
-            let line = raw.trimmingWhitespace()
-            if line.isEmpty || line.hasPrefix(";") || line.hasPrefix("#") || line.hasPrefix("[") { continue }
-            guard let eq = line.firstIndex(of: "=") else { continue }
-            let key = line[..<eq].trimmingWhitespace().uppercased()
-            var value = line[line.index(after: eq)...].trimmingWhitespace()
-            if value.count >= 2, value.hasPrefix("\""), value.hasSuffix("\"") { value = String(value.dropFirst().dropLast()) }
-            if values[key] == nil { values[key] = value }
-        }
+        let values = INIValues.parse(text)
         guard let address = values["ADDRESS"], !address.isEmpty else { throw ParseError.missing("ADDRESS") }
         guard let portStr = values["PORT"], let port = UInt16(portStr), port != 0 else { throw ParseError.missing("PORT") }
         guard let driver = values["BONDRIVER"], !driver.isEmpty else { throw ParseError.missing("BONDRIVER") }

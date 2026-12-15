@@ -419,11 +419,11 @@ public final class EPGCollector: @unchecked Sendable {
     public var actualTransportStreamID: UInt16? { locked { _actualTSID } }
     public var broadcastTime: Date? { locked { _time } }
     /// When a basic schedule section not seen before last arrived (since `resetStream`), in
-    /// `ProcessInfo.systemUptime` seconds (unaffected by clock changes).
+    /// `monotonicSeconds()` (unaffected by clock changes).
     public var lastNewScheduleSection: TimeInterval? { locked { _lastNewSchedule } }
 
     /// When a section of the logo carousel (BS / CS logos, see `LogoCarousel.swift`) last arrived
-    /// (since `resetStream`), in `ProcessInfo.systemUptime` seconds.
+    /// (since `resetStream`), in `monotonicSeconds()`.
     public var lastCarouselSection: TimeInterval? { locked { _lastCarouselSection } }
     /// Logo modules of the carousel have been announced or partly received but are not complete.
     public var isAssemblingCarousel: Bool { locked { _carouselAssembling } }
@@ -481,7 +481,7 @@ public final class EPGCollector: @unchecked Sendable {
             let logos = carousel.push(s)
             let assembling = carousel.isAssembling
             locked {
-                _lastCarouselSection = ProcessInfo.processInfo.systemUptime
+                _lastCarouselSection = monotonicSeconds()
                 _carouselAssembling = assembling
                 for l in logos { logoUpdates.add(l.logo, version: l.version) }
             }
@@ -501,7 +501,7 @@ public final class EPGCollector: @unchecked Sendable {
             guard let eit = EIT(s) else { return }
             lock.lock()
             updates.apply(eit)
-            if progress.record(eit) { _lastNewSchedule = ProcessInfo.processInfo.systemUptime }
+            if progress.record(eit) { _lastNewSchedule = monotonicSeconds() }
             lock.unlock()
         default:
             break

@@ -328,25 +328,22 @@ public final class GuideTools {
 
     /// 04:00 JST of a broadcast day ("YYYY-MM-DD", "today", "tomorrow").
     func broadcastDayStart(_ s: String) throws -> Date {
-        let cal = Self.calendar
-        let day: Date
         switch s.lowercased() {
-        case "today", "今日", "tomorrow", "明日":
-            // Before 04:00 still belongs to the previous broadcast day.
-            let today = cal.startOfDay(for: now().addingTimeInterval(-4 * 3600))
-            day = ["tomorrow", "明日"].contains(s.lowercased()) ? cal.date(byAdding: .day, value: 1, to: today)! : today
+        case "today", "今日":
+            return AribTime.broadcastDayStart(for: now()) // before 04:00 still belongs to the previous day
+        case "tomorrow", "明日":
+            return AribTime.broadcastDayStart(for: now()).addingTimeInterval(24 * 3600)
         default:
             let f = DateFormatter()
             f.locale = Locale(identifier: "en_US_POSIX")
-            f.calendar = cal
+            f.calendar = Self.calendar
             f.timeZone = Self.tokyo
             f.dateFormat = "yyyy-MM-dd"
             guard let d = f.date(from: s.trimmingCharacters(in: .whitespaces)) else {
                 throw ToolError("date「\(s)」を解釈できません (例: \"2026-12-02\")")
             }
-            day = d
+            return d.addingTimeInterval(4 * 3600)
         }
-        return day.addingTimeInterval(4 * 3600)
     }
 
     private func window(_ a: [String: Any], defaultHours: Double) throws -> (Date, Date) {
@@ -362,9 +359,7 @@ public final class GuideTools {
 
     // MARK: Formatting
 
-    /// ARIB STD-B10 content_nibble_level_1 (same as the app's 番組表).
-    static let genreNames = ["ニュース/報道", "スポーツ", "情報/ワイドショー", "ドラマ", "音楽", "バラエティ", "映画", "アニメ/特撮",
-                             "ドキュメンタリー/教養", "劇場/公演", "趣味/教育", "福祉"]
+    static let genreNames = ProgramGenre.names
 
     private func parseGenre(_ s: String) throws -> UInt8 {
         let n = Self.normalize(s)
@@ -399,7 +394,7 @@ public final class GuideTools {
         if let s = ev.start { o["start"] = Self.iso(s) }
         if let e = ev.end { o["end"] = Self.iso(e) }
         if let d = ev.duration { o["minutes"] = Int((d / 60).rounded()) }
-        if let g = ev.genre, Int(g) < Self.genreNames.count { o["genre"] = Self.genreNames[Int(g)] }
+        if let g = ProgramGenre.name(ev.genre) { o["genre"] = g }
         // Some stations send a lone space (half- or full-width) for "no description".
         let text = ev.text.trimmingCharacters(in: .whitespacesAndNewlines)
         if description, !text.isEmpty { o["description"] = text }
