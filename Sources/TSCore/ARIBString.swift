@@ -26,8 +26,8 @@ public enum ARIBString {
         static func graphic(_ f: UInt8, twoByte: Bool) -> Charset {
             // Kanji, JIS kanji planes 1/2 and the additional symbols are 2-byte sets; the rest are
             // 1-byte. A designation of the wrong width (broken data) must not shift the text.
-            let twoByteSets: Set<UInt8> = [0x42, 0x39, 0x3A, 0x3B]
-            guard twoByteSets.contains(f) == twoByte else { return .unknown(twoByte ? 2 : 1) }
+            let isTwoByteSet = f == 0x42 || f == 0x39 || f == 0x3A || f == 0x3B
+            guard isTwoByteSet == twoByte else { return .unknown(twoByte ? 2 : 1) }
             switch f {
             case 0x42: return .kanji
             case 0x4A, 0x36: return .alnum
@@ -302,10 +302,10 @@ public enum ARIBString {
                 }
                 return 1
             case .hiragana:
-                out += kana(c1, base: 0x3041, last: 0x73, tail: ["ゝ", "ゞ", "ー", "。", "「", "」", "、", "・"])
+                out += kana(c1, base: 0x3041, last: 0x73, tail: Self.hiraganaTail)
                 return 1
             case .katakana:
-                out += kana(c1, base: 0x30A1, last: 0x76, tail: ["ヽ", "ヾ", "ー", "。", "「", "」", "、", "・"])
+                out += kana(c1, base: 0x30A1, last: 0x76, tail: Self.katakanaTail)
                 return 1
             case .jisKatakana:
                 if (0x21...0x5F).contains(c1) { out.unicodeScalars.append(Unicode.Scalar(0xFF61 + UInt32(c1) - 0x21)!) }
@@ -340,6 +340,10 @@ public enum ARIBString {
                 return 1
             }
         }
+
+        // 0x77–0x7E of the kana sets: built once, not for every character.
+        static let hiraganaTail = ["ゝ", "ゞ", "ー", "。", "「", "」", "、", "・"]
+        static let katakanaTail = ["ヽ", "ヾ", "ー", "。", "「", "」", "、", "・"]
 
         func kana(_ c: UInt8, base: UInt32, last: UInt8, tail: [String]) -> String {
             if c >= 0x21 && c <= last { return String(Unicode.Scalar(base + UInt32(c) - 0x21)!) }

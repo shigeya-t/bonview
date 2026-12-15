@@ -145,7 +145,7 @@ fun PlayerScreen(
       controlsVisible = false
     }
     Box(Modifier.fillMaxSize().background(Color.Black).then(reportBounds)) {
-      VideoSurface(model.session, Modifier.fillMaxSize())
+      VideoSurface(model, Modifier.fillMaxSize())
       CaptionLayer(captions, showCaptions, captionStyle, state.videoWidth, state.videoHeight, Modifier.fillMaxSize())
       PictureGestures(
         onSwipeUp = {}, onSwipeDown = exitFullScreen, onChannelStep = model::stepChannel,
@@ -230,7 +230,7 @@ fun PlayerScreen(
     }
     Column(Modifier.padding(padding).fillMaxSize()) {
       Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).background(Color.Black).then(reportBounds)) {
-        VideoSurface(model.session, Modifier.fillMaxSize())
+        VideoSurface(model, Modifier.fillMaxSize())
         CaptionLayer(captions, showCaptions, captionStyle, state.videoWidth, state.videoHeight, Modifier.fillMaxSize())
         PictureGestures(
           onSwipeUp = enterFullScreen, onSwipeDown = {}, onChannelStep = model::stepChannel,

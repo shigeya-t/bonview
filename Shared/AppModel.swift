@@ -246,6 +246,8 @@ final class AppModel {
     @ObservationIgnored var cloudLastExport = Date().addingTimeInterval(120 - CloudGuide.exportInterval)
     @ObservationIgnored var cloudWasEnabled = false
     @ObservationIgnored var cloudQuery: NSMetadataQuery?
+    /// `cloudQuery`'s notification observers, removed with it.
+    @ObservationIgnored var cloudQueryObservers: [NSObjectProtocol] = []
 
     // MARK: Audio / video options
     var volume: Double = Preferences.double("volume", default: 0.8) {

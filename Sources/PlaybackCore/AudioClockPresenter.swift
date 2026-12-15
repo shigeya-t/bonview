@@ -67,7 +67,8 @@ public final class AudioClockPresenter<Picture>: @unchecked Sendable {
     private var anchorNanos: Int64 = 0
     private var hasAudio = false
 
-    private var queued: [(seconds: Double, picture: Picture)] = []
+    private typealias Entry = (seconds: Double, picture: Picture)
+    private var queued: [Entry] = []
     private var displayed: (seconds: Double, picture: Picture)?
     private var sequence = 0
     private var videoSize: PictureSize?
@@ -173,40 +174,42 @@ public final class AudioClockPresenter<Picture>: @unchecked Sendable {
         let needsOutput = lock.withLock { output == nil || outputRate != sampleRate || output!.isDisconnected }
         if needsOutput { startOutput(sampleRate: sampleRate) }
 
-        lock.lock(); defer { lock.unlock() }
-        guard ring != nil else { return }
-        let rate = Double(sampleRate)
-        var skip = 0
-        if anchored && source == .audio {
-            let end = writeEndLocked()
-            let gap = t - end
-            let clock = clockLocked()
-            if abs(gap) > 1.0 {
-                // The timeline jumped (a discontinuity the source did not signal): pictures queued
-                // for the old timeline would hold the screen until the clock got there.
-                anchored = false
-                queued.removeAll()
-            } else if let clock, t - clock > _maxBuffered + _latency {
-                // Too far ahead (sender clock faster than ours, a burst): start again from here.
-                anchored = false
-            } else if gap > 0.03 {
-                appendSilenceLocked(Int(gap * rate))
-            } else if gap < -0.03 {
-                skip = min(frames, Int(-gap * rate))
-                if skip == frames { return }
+        releasing { dropped in
+            guard ring != nil else { return }
+            let rate = Double(sampleRate)
+            var skip = 0
+            if anchored && source == .audio {
+                let end = writeEndLocked()
+                let gap = t - end
+                let clock = clockLocked()
+                if abs(gap) > 1.0 {
+                    // The timeline jumped (a discontinuity the source did not signal): pictures queued
+                    // for the old timeline would hold the screen until the clock got there.
+                    anchored = false
+                    dropped += queued
+                    queued.removeAll()
+                } else if let clock, t - clock > _maxBuffered + _latency {
+                    // Too far ahead (sender clock faster than ours, a burst): start again from here.
+                    anchored = false
+                } else if gap > 0.03 {
+                    appendSilenceLocked(Int(gap * rate))
+                } else if gap < -0.03 {
+                    skip = min(frames, Int(-gap * rate))
+                    if skip == frames { return }
+                }
             }
+            if !anchored || source != .audio {
+                // Anchor: drop what is queued and play `latency` of silence first.
+                ringRead = 0
+                ringCount = 0
+                source = .audio
+                anchored = true
+                anchorFrame = renderedFrames
+                anchorTime = t - _latency
+                appendSilenceLocked(Int(_latency * rate))
+            }
+            appendLocked(samples + skip * channels, frames: frames - skip, channels: channels)
         }
-        if !anchored || source != .audio {
-            // Anchor: drop what is queued and play `latency` of silence first.
-            ringRead = 0
-            ringCount = 0
-            source = .audio
-            anchored = true
-            anchorFrame = renderedFrames
-            anchorTime = t - _latency
-            appendSilenceLocked(Int(_latency * rate))
-        }
-        appendLocked(samples + skip * channels, frames: frames - skip, channels: channels)
     }
 
     /// Opens an output for `sampleRate` (on the pipeline queue, without the lock: stopping an
@@ -320,30 +323,35 @@ public final class AudioClockPresenter<Picture>: @unchecked Sendable {
         }
         if sizeChanged { onVideoSizeChanged?(size) }
 
-        lock.lock(); defer { lock.unlock() }
-        if !hasAudio {
-            // Video only: nothing else anchors, so handle the start, underrun, overrun and jumps here.
-            if anchored, let clock = clockLocked(), t < clock || t - clock > _maxBuffered + _latency {
-                anchored = false
-                if abs(t - clock) > 1.0 { queued.removeAll() }
+        releasing { dropped in
+            if !hasAudio {
+                // Video only: nothing else anchors, so handle the start, underrun, overrun and jumps here.
+                if anchored, let clock = clockLocked(), t < clock || t - clock > _maxBuffered + _latency {
+                    anchored = false
+                    if abs(t - clock) > 1.0 {
+                        dropped += queued
+                        queued.removeAll()
+                    }
+                }
+                if !anchored {
+                    anchored = true
+                    source = .monotonic
+                    anchorTime = t - _latency
+                    anchorNanos = monotonicNanoseconds()
+                }
             }
-            if !anchored {
-                anchored = true
-                source = .monotonic
-                anchorTime = t - _latency
-                anchorNanos = monotonicNanoseconds()
+            // Decoders deliver pictures in presentation order; keep the queue sorted anyway.
+            if let last = queued.last, last.seconds > t {
+                let i = queued.firstIndex { $0.seconds > t } ?? queued.count
+                queued.insert((t, picture), at: i)
+            } else {
+                queued.append((t, picture))
             }
-        }
-        // Decoders deliver pictures in presentation order; keep the queue sorted anyway.
-        if let last = queued.last, last.seconds > t {
-            let i = queued.firstIndex { $0.seconds > t } ?? queued.count
-            queued.insert((t, picture), at: i)
-        } else {
-            queued.append((t, picture))
-        }
-        if queued.count > queueLimit {
-            _droppedPictures += queued.count - queueLimit
-            queued.removeFirst(queued.count - queueLimit)
+            if queued.count > queueLimit {
+                _droppedPictures += queued.count - queueLimit
+                dropped += queued.prefix(queued.count - queueLimit)
+                queued.removeFirst(queued.count - queueLimit)
+            }
         }
     }
 
@@ -351,14 +359,17 @@ public final class AudioClockPresenter<Picture>: @unchecked Sendable {
     /// the frame being drawn reaches the screen). Pictures whose time has passed are dropped. While
     /// the clock is stopped (buffering), the picture last shown stays.
     public func pictureForDisplay(ahead: Double = 0) -> DisplayedPicture<Picture>? {
-        lock.lock(); defer { lock.unlock() }
-        if let clock = clockLocked(), let i = queued.lastIndex(where: { $0.seconds <= clock + ahead }) {
-            _droppedPictures += i
-            displayed = queued[i]
-            sequence += 1
-            queued.removeFirst(i + 1)
+        releasing { dropped in
+            if let clock = clockLocked(), let i = queued.lastIndex(where: { $0.seconds <= clock + ahead }) {
+                _droppedPictures += i
+                if let old = displayed { dropped.append(old) }
+                dropped += queued.prefix(i)
+                displayed = queued[i]
+                sequence += 1
+                queued.removeFirst(i + 1)
+            }
+            return displayed.map { DisplayedPicture(picture: $0.picture, seconds: $0.seconds, sequence: sequence) }
         }
-        return displayed.map { DisplayedPicture(picture: $0.picture, seconds: $0.seconds, sequence: sequence) }
     }
 
     /// The picture on screen now (nil before the first one / after `clear`): for screenshots.
@@ -366,25 +377,38 @@ public final class AudioClockPresenter<Picture>: @unchecked Sendable {
         lock.withLock { displayed?.picture }
     }
 
+    /// Runs `body` under the lock; the pictures it drops (`dropped`) are freed after the lock is
+    /// released. Freeing a picture frees its frame, which the audio output's render call, waiting
+    /// for the lock, should not wait for.
+    private func releasing<T>(_ body: (inout [Entry]) -> T) -> T {
+        var dropped: [Entry] = []
+        let result = lock.withLock { body(&dropped) }
+        withExtendedLifetime(dropped) {}
+        return result
+    }
+
     // MARK: - Flush
 
     /// Drop everything queued and stop the clock, keeping the picture (channel change).
     public func flush() {
-        lock.withLock {
+        releasing { dropped in
             anchored = false
             ringRead = 0
             ringCount = 0
+            dropped += queued
             queued.removeAll()
         }
     }
 
     /// Flush, remove the picture and close the audio output (tuner closed).
     public func clear() {
-        let old = lock.withLock { () -> AudioOutput? in
+        let old = releasing { dropped -> AudioOutput? in
             anchored = false
             ringRead = 0
             ringCount = 0
+            dropped += queued
             queued.removeAll()
+            if let d = displayed { dropped.append(d) }
             displayed = nil
             videoSize = nil
             sequence += 1
