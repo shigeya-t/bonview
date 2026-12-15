@@ -186,8 +186,8 @@ extension Session {
         switch ev {
         case .updates(let u):
             guide.queue.async { [guide] in guide.merge(u) }
-        case .logos:
-            break // Broadcaster logos come with the info panel.
+        case .logos(let l):
+            if logos.merge(l) { update { $0.logoVersion += 1 } }
         case .started(let ch, let i, _):
             lock.withLock { grabbingTSID = ch.transportStreamID }
             update { s in
@@ -235,6 +235,14 @@ extension Session {
             }
         }
         guide.saveIfDue()
+        if logos.merge(passiveEPG.takeLogoUpdates()) { update { $0.logoVersion += 1 } }
+        logos.saveIfDue()
+        let hasLogos = logos.hasLogos
+        if snapshot.hasLogos != hasLogos { update { $0.hasLogos = hasLogos } }
+        if let d = lock.withLock({ driver }) {
+            let level = d.signalLevel
+            if snapshot.signal != level { update { $0.signal = level } }
+        }
         checkTunerSharing()
     }
 

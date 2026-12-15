@@ -158,7 +158,7 @@ fun GuideScreen(model: PlayerModel, onBack: () -> Unit, onWatch: () -> Unit) {
           value = model.guide(columns, from, to)
         }
         LaunchedEffect(Unit) { scrollToNow() }
-        GuideGrid(columns, events, from, verticalScroll, Modifier.weight(1f), onTune = { model.tune(it); onWatch() }) { e, ev ->
+        GuideGrid(model, columns, events, from, verticalScroll, Modifier.weight(1f), onTune = { model.tune(it); onWatch() }) { e, ev ->
           selected = e to ev
         }
       }
@@ -180,6 +180,7 @@ fun GuideScreen(model: PlayerModel, onBack: () -> Unit, onWatch: () -> Unit) {
 
 @Composable
 private fun GuideGrid(
+  model: PlayerModel,
   columns: List<ChannelEntry>,
   events: List<List<GuideEvent>>,
   dayStart: Double,
@@ -200,7 +201,10 @@ private fun GuideGrid(
             Modifier.width(columnWidth).fillMaxHeight().clickable { onTune(e) }.border(0.25.dp, MaterialTheme.colorScheme.outlineVariant),
             horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center,
           ) {
-            e.numberText?.let { Text(it, fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+              e.numberText?.let { Text(it, fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+              StationLogo(model, e.channel.originalNetworkId, e.service.id, height = 12.dp)
+            }
             Text(e.service.displayName, style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
           }
         }

@@ -1,6 +1,9 @@
 package io.github.shigeya_t.bonview
 
 import android.app.Application
+import android.graphics.BitmapFactory
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.Dispatchers
@@ -68,6 +71,25 @@ class PlayerModel(application: Application) : AndroidViewModel(application) {
   private val _epgLastGrab = MutableStateFlow(0L)
   val epgLastGrab: StateFlow<Long> = _epgLastGrab.asStateFlow()
 
+  // Captions and audio.
+  private val _captions = MutableStateFlow(Captions.EMPTY)
+  val captions: StateFlow<Captions> = _captions.asStateFlow()
+  private val _showCaptions = MutableStateFlow(settings.showCaptions)
+  val showCaptions: StateFlow<Boolean> = _showCaptions.asStateFlow()
+  private val _captionStyle = MutableStateFlow(CaptionStyle.of(settings.captionStyle))
+  val captionStyle: StateFlow<CaptionStyle> = _captionStyle.asStateFlow()
+  /** Index into the state's `captionLanguages` (this session only, as in the Apple apps). */
+  private val _captionLanguage = MutableStateFlow(0)
+  val captionLanguage: StateFlow<Int> = _captionLanguage.asStateFlow()
+  private val _audioIndex = MutableStateFlow(0)
+  val audioIndex: StateFlow<Int> = _audioIndex.asStateFlow()
+  /** 0 main + sub, 1 main, 2 sub. */
+  private val _dualMono = MutableStateFlow(0)
+  val dualMono: StateFlow<Int> = _dualMono.asStateFlow()
+
+  /** Decoded broadcaster logos by (onid, sid); emptied when new logos arrive (state's `logoVersion`). */
+  private val logoCache = HashMap<Long, ImageBitmap?>()
+
   /** Spaces of the scan being run (the others keep their saved result). */
   private var scanSpaces: Set<Int> = emptySet()
   private var handledScan = -1
@@ -131,6 +153,14 @@ class PlayerModel(application: Application) : AndroidViewModel(application) {
       }
     }
     if (new.epgVersion != old.epgVersion) refreshOnAir()
+    if (new.captionVersion != old.captionVersion) {
+      _captions.value = NativeCore.captions(session)?.let { Captions.parse(String(it, Charsets.UTF_8)) } ?: Captions.EMPTY
+    }
+    if (new.captionLanguages != old.captionLanguages && _captionLanguage.value !in new.captionLanguages.indices) {
+      _captionLanguage.value = 0
+    }
+    if (new.selectedService != old.selectedService || new.audioCount != old.audioCount) _audioIndex.value = 0
+    if (new.logoVersion != old.logoVersion) logoCache.clear()
   }
 
   private fun tuneToLastChannel(state: SessionState) {
@@ -179,7 +209,44 @@ class PlayerModel(application: Application) : AndroidViewModel(application) {
 
   fun selectService(id: Int) = NativeCore.selectService(session, id)
 
-  fun selectAudio(index: Int) = NativeCore.selectAudio(session, index)
+  fun selectAudio(index: Int) {
+    _audioIndex.value = index
+    NativeCore.selectAudio(session, index)
+  }
+
+  fun setDualMono(mode: Int) {
+    _dualMono.value = mode
+    NativeCore.setDualMono(session, mode)
+  }
+
+  fun setShowCaptions(on: Boolean) {
+    _showCaptions.value = on
+    settings.showCaptions = on
+  }
+
+  fun setCaptionStyle(style: CaptionStyle) {
+    _captionStyle.value = style
+    settings.captionStyle = style.key
+  }
+
+  fun selectCaptionLanguage(index: Int) {
+    _captionLanguage.value = index
+    NativeCore.selectCaptionLanguage(session, index)
+  }
+
+  /**
+   * A service's broadcaster logo, or null when none has been received. Read `state.logoVersion`
+   * where this is called, so the view asks again when logos arrive.
+   */
+  fun logo(originalNetworkId: Int?, serviceId: Int): ImageBitmap? {
+    val key = ((originalNetworkId ?: 0xFFFF).toLong() shl 16) or serviceId.toLong() or (if (originalNetworkId == null) 1L shl 40 else 0L)
+    return logoCache.getOrPut(key) {
+      NativeCore.logo(session, originalNetworkId ?: -1, serviceId)
+        ?.let { BitmapFactory.decodeByteArray(it, 0, it.size)?.asImageBitmap() }
+    }
+  }
+
+  fun logo(entry: ChannelEntry): ImageBitmap? = logo(entry.channel.originalNetworkId, entry.service.id)
 
   fun setVolume(volume: Float) {
     _volume.value = volume

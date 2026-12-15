@@ -164,6 +164,21 @@ class Settings(context: Context) {
       prefs.edit().putBoolean("epgAutoGrab", value).apply()
     }
 
+  // Captions (the same keys as the Apple apps).
+
+  var showCaptions: Boolean
+    get() = prefs.getBoolean("showCaptions", true)
+    set(value) {
+      prefs.edit().putBoolean("showCaptions", value).apply()
+    }
+
+  /** "broadcast" (position, size and colour as broadcast) or "simple" (text rows at the bottom). */
+  var captionStyle: String
+    get() = prefs.getString("captionStyle", null) ?: "broadcast"
+    set(value) {
+      prefs.edit().putString("captionStyle", value).apply()
+    }
+
   var volume: Float
     get() = prefs.getFloat("volume", 1f)
     set(value) {

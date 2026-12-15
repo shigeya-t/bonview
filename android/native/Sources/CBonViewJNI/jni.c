@@ -40,6 +40,20 @@ static void j_tune(JNIEnv *env, jclass cls, jlong s, jint space, jint ch, jint s
 static void j_select_service(JNIEnv *env, jclass cls, jlong s, jint service) { bv_session_select_service(s, service); }
 static void j_select_audio(JNIEnv *env, jclass cls, jlong s, jint index) { bv_session_select_audio(s, index); }
 static void j_set_volume(JNIEnv *env, jclass cls, jlong s, jfloat v, jboolean muted) { bv_session_set_volume(s, v, muted); }
+static void j_select_caption_language(JNIEnv *env, jclass cls, jlong s, jint index) { bv_session_select_caption_language(s, index); }
+static void j_set_dual_mono(JNIEnv *env, jclass cls, jlong s, jint mode) { bv_session_set_dual_mono(s, mode); }
+
+static jbyteArray j_captions(JNIEnv *env, jclass cls, jlong s) {
+    size_t n = 0;
+    char *json = bv_session_captions(s, &n);
+    return take_bytes(env, json, n);
+}
+
+static jbyteArray j_logo(JNIEnv *env, jclass cls, jlong s, jint onid, jint sid) {
+    size_t n = 0;
+    char *png = bv_session_logo(s, onid, sid, &n);
+    return take_bytes(env, png, n);
+}
 
 static jbyteArray j_state(JNIEnv *env, jclass cls, jlong s, jlong since) {
     size_t n = 0;
@@ -90,6 +104,10 @@ static const JNINativeMethod methods[] = {
     {"selectService", "(JI)V", (void *)j_select_service},
     {"selectAudio", "(JI)V", (void *)j_select_audio},
     {"setVolume", "(JFZ)V", (void *)j_set_volume},
+    {"selectCaptionLanguage", "(JI)V", (void *)j_select_caption_language},
+    {"setDualMono", "(JI)V", (void *)j_set_dual_mono},
+    {"captions", "(J)[B", (void *)j_captions},
+    {"logo", "(JII)[B", (void *)j_logo},
     {"state", "(JJ)[B", (void *)j_state},
     {"startScan", "(J[I)V", (void *)j_start_scan},
     {"cancelScan", "(J)V", (void *)j_cancel_scan},
