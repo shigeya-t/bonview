@@ -50,8 +50,10 @@ let package = Package(
         ),
         // IBonDriver abstraction + BonDriver_Proxy client (BonDriverProxy protocol compatible).
         .target(name: "BonDriver"),
+        // The system zlib (macOS/iOS SDK, Android NDK): inflates compressed DSM-CC logo modules.
+        .systemLibrary(name: "CZlib", path: "Sources/CZlib"),
         // MPEG-2 TS demux, PSI/SI tables and ARIB STD-B24 strings.
-        .target(name: "TSCore"),
+        .target(name: "TSCore", dependencies: ["CZlib"]),
         // Decoding (FFmpeg/VideoToolbox) and A/V presentation (AVSampleBufferRenderSynchronizer).
         .target(name: "MediaCore", dependencies: ["CFFmpeg", "TSCore"]),
         // Channel scan (tune every channel, collect TSID/services from PAT/PMT/SDT).

@@ -100,7 +100,7 @@ import Testing
         #expect(client.totalDeviceNum == 2)
 
         let deadline = Date().addingTimeInterval(2)
-        while received.count < 188 * 4 * 5 && Date() < deadline { usleep(10_000) }
+        while received.count < 188 * 4 * 5 && Date() < deadline { Thread.sleep(forTimeInterval: 0.01) }
         #expect(received.count == 188 * 4 * 5)
         #expect(client.signalLevel == 24.5)
 
@@ -172,7 +172,7 @@ import Testing
         try client.openTuner()
         client.release() // the server closes the connection on Release: not an error
         client.release()
-        usleep(100_000)
+        Thread.sleep(forTimeInterval: 0.1)
         #expect(errors.all.isEmpty)
     }
 

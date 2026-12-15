@@ -88,7 +88,7 @@ public final class EPGGrabber: @unchecked Sendable {
             let start = ProcessInfo.processInfo.systemUptime
             var lastUpdate = start
             while !isCancelled {
-                usleep(200_000)
+                Thread.sleep(forTimeInterval: 0.2)
                 let now = ProcessInfo.processInfo.systemUptime
                 let receivingLogos = collector.isAssemblingCarousel
                     && collector.lastCarouselSection.map { now - $0 < options.carouselStallTimeout } == true

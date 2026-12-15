@@ -1,3 +1,4 @@
+import CZlib
 import Foundation
 
 // Satellite (BS / CS) broadcaster logos, ARIB TR-B15 / STD-B21 全受信機共通データ.
@@ -264,11 +265,36 @@ public struct LogoCarouselAssembler: Sendable {
         return CarouselLogo.parseModule(data).map { ($0, UInt16(info.version)) }
     }
 
-    /// zlib (RFC 1950) → bytes.
-    static func inflate(_ d: [UInt8]) -> [UInt8]? {
+    /// zlib (RFC 1950) → bytes, at most `maxOutput` of them (the input is broadcast data, so a
+    /// tiny module must not be able to inflate into gigabytes). Raw deflate after the 2-byte header;
+    /// the Adler-32 trailer is not checked (the module's CRC already was).
+    static func inflate(_ d: [UInt8], maxOutput: Int = maxModuleSize) -> [UInt8]? {
         guard d.count > 6, d[0] & 0x0F == 8 else { return nil }
-        // NSData's .zlib is raw deflate: skip the 2-byte header (and ignore the Adler-32).
-        guard let out = try? (Data(d.dropFirst(2)) as NSData).decompressed(using: .zlib) else { return nil }
-        return [UInt8](out as Data)
+        var stream = z_stream()
+        // inflateInit2 is a macro; -15: raw deflate with a 32 KiB window.
+        guard inflateInit2_(&stream, -15, zlibVersion(), Int32(MemoryLayout<z_stream>.size)) == Z_OK else { return nil }
+        defer { inflateEnd(&stream) }
+        var input = Array(d.dropFirst(2))
+        var out: [UInt8] = []
+        var chunk = [UInt8](repeating: 0, count: 16 * 1024)
+        let inputCount = input.count
+        return input.withUnsafeMutableBufferPointer { inBuf -> [UInt8]? in
+            stream.next_in = inBuf.baseAddress
+            stream.avail_in = uInt(inputCount)
+            while true {
+                let (rc, produced) = chunk.withUnsafeMutableBufferPointer { outBuf -> (Int32, Int) in
+                    stream.next_out = outBuf.baseAddress
+                    stream.avail_out = uInt(outBuf.count)
+                    let rc = CZlib.inflate(&stream, Z_NO_FLUSH)
+                    return (rc, outBuf.count - Int(stream.avail_out))
+                }
+                guard rc == Z_OK || rc == Z_STREAM_END else { return nil }
+                guard out.count + produced <= maxOutput else { return nil }
+                out += chunk[0..<produced]
+                if rc == Z_STREAM_END { return out }
+                // Input used up without the end of the stream: truncated module.
+                if produced == 0 && stream.avail_in == 0 { return nil }
+            }
+        }
     }
 }

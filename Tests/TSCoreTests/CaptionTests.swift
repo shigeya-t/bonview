@@ -5,8 +5,20 @@ import Testing
 enum CaptionBuilder {
     /// JIS X 0208 bytes (GL, default G0 = Kanji) for a string of full-width characters.
     static func kanji(_ s: String) -> [UInt8] {
-        s.data(using: .japaneseEUC)!.map { $0 & 0x7F }
+        s.unicodeScalars.flatMap { u -> [UInt8] in
+            let i = jisCells[u]!
+            return [UInt8(0x21 + i / 94), UInt8(0x21 + i % 94)]
+        }
     }
+
+    /// Reverse of `ARIBString.jisX0208Table` (Android's Foundation has no EUC-JP encoder).
+    static let jisCells: [Unicode.Scalar: Int] = {
+        var m: [Unicode.Scalar: Int] = [:]
+        for (i, s) in ARIBString.jisX0208Table.enumerated() {
+            if let u = s?.unicodeScalars.first, m[u] == nil { m[u] = i }
+        }
+        return m
+    }()
 
     static func unit(_ body: [UInt8], parameter: UInt8 = 0x20) -> [UInt8] {
         [0x1F, parameter, UInt8(body.count >> 16), UInt8((body.count >> 8) & 0xFF), UInt8(body.count & 0xFF)] + body

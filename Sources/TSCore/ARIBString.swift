@@ -382,17 +382,22 @@ public enum ARIBString {
 
     // MARK: JIS X 0208
 
-    nonisolated(unsafe) private static var kanjiCache: [UInt16: String] = [:]
-    private static let kanjiLock = NSLock()
+    /// 94 × 94 cells from `jisX0208Rows` (JISX0208Table.swift, generated from Apple's EUC-JP
+    /// converter: Android's Foundation has none), nil where JIS X 0208 has no character.
+    static let jisX0208Table: [String?] = {
+        var t: [String?] = []
+        t.reserveCapacity(94 * 94)
+        for row in jisX0208Rows {
+            for u in row.unicodeScalars { t.append(u == "\u{FFFD}" ? nil : String(u)) }
+        }
+        return t
+    }()
 
     static func jisX0208(_ c1: UInt8, _ c2: UInt8) -> String? {
-        let key = UInt16(c1) << 8 | UInt16(c2)
-        kanjiLock.lock()
-        defer { kanjiLock.unlock() }
-        if let s = kanjiCache[key] { return s }
-        let s = String(bytes: [c1 | 0x80, c2 | 0x80], encoding: .japaneseEUC)
-        if let s { kanjiCache[key] = s }
-        return s
+        let r = Int(c1 & 0x7F) - 0x21, c = Int(c2 & 0x7F) - 0x21
+        guard (0..<94).contains(r), (0..<94).contains(c) else { return nil }
+        let i = r * 94 + c
+        return i < jisX0208Table.count ? jisX0208Table[i] : nil
     }
 
     // MARK: Additional symbols (ARIB STD-B24 Table 7-19, row 90 subset)

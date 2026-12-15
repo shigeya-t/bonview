@@ -1,5 +1,7 @@
 import Foundation
+#if canImport(ImageIO)
 import ImageIO
+#endif
 import Testing
 @testable import TSCore
 
@@ -56,6 +58,7 @@ enum LogoBuilder {
         #expect(logo.originalNetworkID == 0x7FE0 && logo.downloadDataID == 3)
         #expect(logo.logoType == 5 && logo.logoID == 0x101 && logo.version == 2)
 
+        #if canImport(ImageIO)
         let source = try #require(CGImageSourceCreateWithData(logo.png as CFData, nil))
         let image = try #require(CGImageSourceCreateImageAtIndex(source, 0, nil))
         #expect(image.width == 64 && image.height == 36)
@@ -65,6 +68,7 @@ enum LogoBuilder {
                                          bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
         ctx.draw(image, in: CGRect(x: 0, y: 0, width: 1, height: 1))
         #expect(pixel[0] > 240 && pixel[1] < 15 && pixel[2] < 15 && pixel[3] == 255)
+        #endif
     }
 
     @Test func pngWithPaletteIsKept() throws {

@@ -173,7 +173,7 @@ public final class ChannelScanner: @unchecked Sendable {
             let start = ProcessInfo.processInfo.systemUptime
             var result: ScannedChannel?
             while !isCancelled {
-                usleep(50_000)
+                Thread.sleep(forTimeInterval: 0.05)
                 let elapsed = ProcessInfo.processInfo.systemUptime - start
                 demuxLock.lock()
                 var tsid = demux.transportStreamID

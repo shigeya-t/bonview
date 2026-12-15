@@ -1,4 +1,8 @@
+#if canImport(Darwin)
 import Darwin
+#elseif canImport(Android)
+import Android
+#endif
 import Foundation
 
 /// Minimal blocking TCP socket used by the proxy client (and the test server).
@@ -16,15 +20,15 @@ final class TCPSocket: @unchecked Sendable {
     init(fd: Int32) {
         self.fd = fd
         var on: Int32 = 1
-        setsockopt(fd, SOL_SOCKET, SO_NOSIGPIPE, &on, socklen_t(MemoryLayout<Int32>.size))
-        setsockopt(fd, IPPROTO_TCP, TCP_NODELAY, &on, socklen_t(MemoryLayout<Int32>.size))
+        Sys.disableSigpipe(fd)
+        setsockopt(fd, Int32(IPPROTO_TCP), Int32(TCP_NODELAY), &on, socklen_t(MemoryLayout<Int32>.size))
         // A server that vanished (power loss, network change) is noticed after about a minute
         // even while only receiving.
         setsockopt(fd, SOL_SOCKET, SO_KEEPALIVE, &on, socklen_t(MemoryLayout<Int32>.size))
         var idle: Int32 = 30, interval: Int32 = 10, count: Int32 = 3
-        setsockopt(fd, IPPROTO_TCP, TCP_KEEPALIVE, &idle, socklen_t(MemoryLayout<Int32>.size))
-        setsockopt(fd, IPPROTO_TCP, TCP_KEEPINTVL, &interval, socklen_t(MemoryLayout<Int32>.size))
-        setsockopt(fd, IPPROTO_TCP, TCP_KEEPCNT, &count, socklen_t(MemoryLayout<Int32>.size))
+        setsockopt(fd, Int32(IPPROTO_TCP), Int32(Sys.tcpKeepIdle), &idle, socklen_t(MemoryLayout<Int32>.size))
+        setsockopt(fd, Int32(IPPROTO_TCP), Int32(TCP_KEEPINTVL), &interval, socklen_t(MemoryLayout<Int32>.size))
+        setsockopt(fd, Int32(IPPROTO_TCP), Int32(TCP_KEEPCNT), &count, socklen_t(MemoryLayout<Int32>.size))
     }
 
     deinit { close() }
@@ -34,7 +38,7 @@ final class TCPSocket: @unchecked Sendable {
         var hints = addrinfo()
         hints.ai_family = AF_UNSPEC
         hints.ai_socktype = SOCK_STREAM
-        hints.ai_protocol = IPPROTO_TCP
+        hints.ai_protocol = Int32(IPPROTO_TCP)
         var res: UnsafeMutablePointer<addrinfo>?
         let rc = getaddrinfo(host, String(port), &hints, &res)
         guard rc == 0, let first = res else {
@@ -50,7 +54,7 @@ final class TCPSocket: @unchecked Sendable {
             if fd < 0 { continue }
             let flags = fcntl(fd, F_GETFL)
             _ = fcntl(fd, F_SETFL, flags | O_NONBLOCK)
-            var r = Darwin.connect(fd, a.pointee.ai_addr, a.pointee.ai_addrlen)
+            var r = Sys.connect(fd, a.pointee.ai_addr, a.pointee.ai_addrlen)
             if r != 0 && errno == EINPROGRESS {
                 var pfd = pollfd(fd: fd, events: Int16(POLLOUT), revents: 0)
                 // Clamped: the value comes from user settings and must fit an Int32 of milliseconds.
@@ -73,7 +77,7 @@ final class TCPSocket: @unchecked Sendable {
                 _ = fcntl(fd, F_SETFL, flags & ~O_NONBLOCK)
                 return TCPSocket(fd: fd)
             }
-            Darwin.close(fd)
+            Sys.close(fd)
         }
         throw BonDriverError.connectionFailed("\(host):\(port) (\(lastError))")
     }
@@ -105,7 +109,7 @@ final class TCPSocket: @unchecked Sendable {
         try data.withUnsafeBytes { (buf: UnsafeRawBufferPointer) in
             var off = 0
             while off < buf.count {
-                let n = Darwin.send(fd, buf.baseAddress! + off, buf.count - off, 0)
+                let n = Sys.send(fd, buf.baseAddress! + off, buf.count - off)
                 if n < 0 {
                     if errno == EINTR { continue }
                     throw BonDriverError.disconnected
@@ -146,7 +150,7 @@ final class TCPSocket: @unchecked Sendable {
     /// Unblocks reader and writer threads at once (the descriptor stays open until `close`).
     func shutdown() {
         fdLock.lock(); defer { fdLock.unlock() }
-        if fd >= 0 { Darwin.shutdown(fd, SHUT_RDWR) }
+        if fd >= 0 { Sys.shutdown(fd) }
     }
 
     /// Call once no thread is reading any more (readers use the descriptor without the lock).
@@ -159,6 +163,6 @@ final class TCPSocket: @unchecked Sendable {
         fd = -1
         fdLock.unlock()
         writeLock.unlock()
-        if f >= 0 { Darwin.close(f) }
+        if f >= 0 { Sys.close(f) }
     }
 }

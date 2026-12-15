@@ -1,4 +1,8 @@
+#if canImport(Darwin)
 import Darwin
+#elseif canImport(Android)
+import Android
+#endif
 import Foundation
 @testable import BonDriver
 
@@ -62,7 +66,7 @@ final class MockTunnelServer: @unchecked Sendable {
     }
 
     func stop() {
-        Darwin.shutdown(listenFD, SHUT_RDWR)
+        Sys.shutdown(listenFD)
         close(listenFD)
     }
 
