@@ -44,7 +44,7 @@ data class SessionState(
 
   data class Space(val index: Int, val name: String, val channels: List<Channel>)
   data class Channel(val space: Int, val index: Int, val name: String)
-  data class Service(val id: Int, val name: String, val hasVideo: Boolean, val isOneSeg: Boolean, val isViewable: Boolean)
+  data class Service(val id: Int, val name: String, val isOneSeg: Boolean, val isViewable: Boolean)
   /** `start`: Unix seconds; `extended`: heading → text. */
   data class Event(
     val id: Int,
@@ -85,8 +85,6 @@ data class SessionState(
     val index: Int,
     val total: Int,
     val current: String,
-    val completeChannels: Int,
-    val lockedChannels: Int,
     val cancelled: Boolean,
     val error: String?,
     val succeeded: Boolean,
@@ -114,7 +112,7 @@ data class SessionState(
         tuning = o.optBoolean("tuning"),
         locked = o.optBoolean("locked"),
         services = o.optJSONArray("services").objects().map {
-          Service(it.getInt("id"), it.getString("name"), it.optBoolean("hasVideo"), it.optBoolean("isOneSeg"), it.optBoolean("isViewable"))
+          Service(it.getInt("id"), it.getString("name"), it.optBoolean("isOneSeg"), it.optBoolean("isViewable"))
         },
         selectedService = if (o.isNull("selectedService") || !o.has("selectedService")) null else o.getInt("selectedService"),
         audioCount = o.optInt("audioCount"),
@@ -138,7 +136,7 @@ data class SessionState(
         grab = o.optJSONObject("grab")?.let {
           Grab(
             it.getInt("id"), it.optBoolean("running"), it.optInt("index"), it.optInt("total"), it.optString("current"),
-            it.optInt("completeChannels"), it.optInt("lockedChannels"), it.optBoolean("cancelled"),
+            it.optBoolean("cancelled"),
             it.optStringOrNull("error"), it.optBoolean("succeeded"),
           )
         },

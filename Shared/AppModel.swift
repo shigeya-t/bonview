@@ -300,7 +300,6 @@ final class AppModel {
     var screenshotFolder: URL = Preferences.screenshotFolder {
         didSet { UserDefaults.standard.set(screenshotFolder.path, forKey: "screenshotFolder") }
     }
-    #endif
     var screenshotFormat = FrameSnapshot.Format(rawValue: UserDefaults.standard.string(forKey: "screenshotFormat") ?? "") ?? .png {
         didSet { UserDefaults.standard.set(screenshotFormat.rawValue, forKey: "screenshotFormat") }
     }
@@ -310,6 +309,7 @@ final class AppModel {
     /// Short message shown over the picture (e.g. "保存しました").
     var notice: String?
     @ObservationIgnored var noticeGeneration = 0
+    #endif
 
     @ObservationIgnored let player = TSPlayer()
     @ObservationIgnored private var driver: BonDriver?

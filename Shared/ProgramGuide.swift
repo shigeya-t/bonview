@@ -9,8 +9,6 @@ struct EPGGrabProgress: Equatable {
     var index = 0
     var total = 0
     var current = ""
-    var completeChannels = 0
-    var lockedChannels = 0
     var finished = false
     var cancelled = false
     var error: String?
@@ -255,12 +253,8 @@ extension AppModel {
             p.index = offset + i
             p.current = ch.services.first?.displayName ?? ch.channelName
             epgGrabTSID = ch.transportStreamID
-        case .skipped:
-            p.completeChannels += 1
-        case .locked:
-            p.lockedChannels += 1
-        case .finished(_, let complete):
-            if complete { p.completeChannels += 1 }
+        case .skipped, .locked, .finished:
+            break
         case .logos(let l):
             addLogos(l)
         case .updates(let u):
