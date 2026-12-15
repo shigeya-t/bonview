@@ -3,6 +3,7 @@ package io.github.shigeya_t.bonview.ui
 import android.app.Activity
 import android.content.res.Configuration
 import android.graphics.Rect
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -11,6 +12,13 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -26,6 +34,8 @@ import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.ClosedCaption
 import androidx.compose.material.icons.filled.ClosedCaptionDisabled
 import androidx.compose.material.icons.filled.DateRange
+import androidx.compose.material.icons.filled.Fullscreen
+import androidx.compose.material.icons.filled.FullscreenExit
 import androidx.compose.material.icons.filled.PictureInPictureAlt
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.Button
@@ -40,18 +50,25 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -68,6 +85,7 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import java.util.TimeZone
+import kotlinx.coroutines.delay
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -94,16 +112,70 @@ fun PlayerScreen(
   val playing = state.connection == Connection.CONNECTING || state.connection == Connection.CONNECTED
   val landscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
   FullScreen(landscape)
+  // Full screen from the button or a swipe up keeps landscape with the phone held upright (as on iOS).
+  val activity = LocalContext.current as? Activity
+  val orientation = remember(activity) { activity?.let { OrientationLock(it) } }
+  var lockedFullScreen by rememberSaveable { mutableStateOf(false) }
+  LaunchedEffect(orientation, lockedFullScreen) { if (lockedFullScreen) orientation?.lockLandscape() }
+  DisposableEffect(orientation) { onDispose { orientation?.release() } }
+  val enterFullScreen: () -> Unit = {
+    lockedFullScreen = true
+    orientation?.lockLandscape()
+  }
+  // Also leaves the full screen of a phone turned sideways: back to portrait until held upright.
+  val exitFullScreen: () -> Unit = {
+    lockedFullScreen = false
+    orientation?.returnToPortrait()
+  }
   val reportBounds = Modifier.onGloballyPositioned { c ->
     val b = c.boundsInWindow()
     onVideoBounds(Rect(b.left.toInt(), b.top.toInt(), b.right.toInt(), b.bottom.toInt()))
   }
 
   if (landscape) {
+    BackHandler(onBack = exitFullScreen)
+    // A tap shows the controls for a few seconds; they also show on entering and on a channel change.
+    var controlsShownAt by remember { mutableIntStateOf(0) }
+    var controlsVisible by remember { mutableStateOf(true) }
+    LaunchedEffect(controlsShownAt, state.current, state.selectedService) {
+      controlsVisible = true
+      delay(3000)
+      controlsVisible = false
+    }
     Box(Modifier.fillMaxSize().background(Color.Black).then(reportBounds)) {
       VideoSurface(model.session, Modifier.fillMaxSize())
       CaptionLayer(captions, showCaptions, captionStyle, state.videoWidth, state.videoHeight, Modifier.fillMaxSize())
+      PictureGestures(
+        fullScreen = true,
+        onSwipeUp = {}, onSwipeDown = exitFullScreen,
+        onTap = { if (controlsVisible) controlsVisible = false else controlsShownAt++ },
+        modifier = Modifier.fillMaxSize(),
+      )
       VideoOverlay(state, model, localNetwork, onRequestLocalNetwork, Modifier.align(Alignment.Center))
+      if (controlsVisible) {
+        Row(
+          Modifier.fillMaxWidth().align(Alignment.TopCenter).background(Color.Black.copy(alpha = 0.5f))
+            .windowInsetsPadding(WindowInsets.safeDrawing).padding(start = 16.dp, end = 4.dp),
+          verticalAlignment = Alignment.CenterVertically,
+        ) {
+          Column(Modifier.weight(1f)) {
+            Text(
+              state.currentService?.name ?: state.current?.name ?: "BonView",
+              color = Color.White, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis,
+            )
+            state.present?.let { p ->
+              Text(
+                listOfNotNull(eventTimeText(p), p.title).joinToString(" "),
+                color = Color.White.copy(alpha = 0.8f), style = MaterialTheme.typography.bodySmall,
+                maxLines = 1, overflow = TextOverflow.Ellipsis,
+              )
+            }
+          }
+          IconButton(onClick = exitFullScreen) {
+            Icon(Icons.Filled.FullscreenExit, contentDescription = "全画面を終了", tint = Color.White)
+          }
+        }
+      }
     }
     return
   }
@@ -145,7 +217,21 @@ fun PlayerScreen(
       Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).background(Color.Black).then(reportBounds)) {
         VideoSurface(model.session, Modifier.fillMaxSize())
         CaptionLayer(captions, showCaptions, captionStyle, state.videoWidth, state.videoHeight, Modifier.fillMaxSize())
+        PictureGestures(
+          fullScreen = false,
+          onSwipeUp = enterFullScreen, onSwipeDown = {}, onTap = {},
+          modifier = Modifier.fillMaxSize(),
+        )
         VideoOverlay(state, model, localNetwork, onRequestLocalNetwork, Modifier.align(Alignment.Center))
+        if (profiles.isNotEmpty()) {
+          IconButton(
+            onClick = enterFullScreen,
+            modifier = Modifier.align(Alignment.BottomEnd).padding(4.dp).size(40.dp)
+              .background(Color.Black.copy(alpha = 0.4f), CircleShape),
+          ) {
+            Icon(Icons.Filled.Fullscreen, contentDescription = "全画面", tint = Color.White)
+          }
+        }
       }
       if (profiles.isEmpty()) {
         Column(
@@ -165,6 +251,37 @@ fun PlayerScreen(
       banner()
     }
   }
+}
+
+/** Swipes on the picture: up enters full screen, down (in full screen) leaves it; taps go to [onTap]. */
+@Composable
+private fun PictureGestures(
+  fullScreen: Boolean,
+  onSwipeUp: () -> Unit,
+  onSwipeDown: () -> Unit,
+  onTap: () -> Unit,
+  modifier: Modifier,
+) {
+  val threshold = with(LocalDensity.current) { 48.dp.toPx() }
+  val up by rememberUpdatedState(onSwipeUp)
+  val down by rememberUpdatedState(onSwipeDown)
+  val tap by rememberUpdatedState(onTap)
+  var travel by remember { mutableFloatStateOf(0f) }
+  Box(
+    modifier
+      .pointerInput(fullScreen) {
+        detectVerticalDragGestures(
+          onDragStart = { travel = 0f },
+          onDragEnd = {
+            if (travel < -threshold) up() else if (travel > threshold) down()
+          },
+        ) { change, amount ->
+          change.consume()
+          travel += amount
+        }
+      }
+      .pointerInput(Unit) { detectTapGestures { tap() } },
+  )
 }
 
 /** Landscape shows the picture alone, without system bars. */
