@@ -1,4 +1,8 @@
+#if canImport(Darwin)
 import Foundation
+#else
+import FoundationEssentials
+#endif
 
 /// Broadcast band of a scanned channel, from its original network ID.
 public enum BroadcastBand: String, Sendable, Hashable, CaseIterable {

@@ -1,4 +1,9 @@
+import CoreSupport
+#if canImport(Darwin)
 import Foundation
+#else
+import FoundationEssentials
+#endif
 
 /// Settings of BonDriver_Proxy (`BonDriver_Proxy.ini` on Windows, `BonDriver_Proxy.so.conf` on Linux).
 public struct ProxyConfig: Codable, Hashable, Sendable {
@@ -80,11 +85,11 @@ public struct ProxyConfig: Codable, Hashable, Sendable {
     public static func parse(_ text: String) throws -> ProxyConfig {
         var values: [String: String] = [:]
         for raw in text.split(whereSeparator: \.isNewline) {
-            let line = raw.trimmingCharacters(in: .whitespaces)
+            let line = raw.trimmingWhitespace()
             if line.isEmpty || line.hasPrefix(";") || line.hasPrefix("#") || line.hasPrefix("[") { continue }
             guard let eq = line.firstIndex(of: "=") else { continue }
-            let key = line[..<eq].trimmingCharacters(in: .whitespaces).uppercased()
-            var value = line[line.index(after: eq)...].trimmingCharacters(in: .whitespaces)
+            let key = line[..<eq].trimmingWhitespace().uppercased()
+            var value = line[line.index(after: eq)...].trimmingWhitespace()
             if value.count >= 2, value.hasPrefix("\""), value.hasSuffix("\"") { value = String(value.dropFirst().dropLast()) }
             if values[key] == nil { values[key] = value }
         }

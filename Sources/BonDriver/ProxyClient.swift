@@ -1,4 +1,10 @@
+import CoreSupport
+#if canImport(Darwin)
 import Foundation
+#else
+import Dispatch
+import FoundationEssentials
+#endif
 
 /// BonDriver_Proxy for macOS: talks to BonDriverProxy / BonDriverProxyEx / BonDriverProxy_Linux.
 ///
@@ -20,24 +26,24 @@ public final class ProxyClient: BonDriver, @unchecked Sendable {
         get { handlerLock.lock(); defer { handlerLock.unlock() }; return _errorHandler }
         set { handlerLock.lock(); _errorHandler = newValue; handlerLock.unlock() }
     }
-    private let handlerLock = NSLock()
+    private let handlerLock = Lock()
     private var _tsHandler: ((Data) -> Void)?
     private var _errorHandler: ((BonDriverError) -> Void)?
     /// Request timeout. SetChannel can take a few seconds on real tuners.
     public var requestTimeout: TimeInterval = 15
 
     private let socket: TCPSocket
-    private var receiver: Thread?
+    private var receiver: WorkerThread?
     private let receiverDone = DispatchSemaphore(value: 0)
 
     // One RPC at a time; responses are matched by command.
-    private let rpcLock = NSLock()
-    private let cond = NSCondition()
+    private let rpcLock = Lock()
+    private let cond = Condition()
     private var pendingCommand: UInt8?
     private var response: ProxyPacket?
     private var failure: BonDriverError?
 
-    private let stateLock = NSLock()
+    private let stateLock = Lock()
     private var _signal: Float = 0
     private var _space: UInt32?
     private var _channel: UInt32?
@@ -106,7 +112,7 @@ public final class ProxyClient: BonDriver, @unchecked Sendable {
 
     private func startReceiver() {
         let maxBody = min(max(config.tsPacketBufSize, 65536), ProxyConfig.maxTsPacketBufSize) + 8
-        let t = Thread { [weak self, socket, receiverDone] in
+        let t = WorkerThread(name: "BonDriver_Proxy receiver", highPriority: true) { [weak self, socket, receiverDone] in
             defer { receiverDone.signal() }
             while true {
                 let packet: ProxyPacket
@@ -123,8 +129,6 @@ public final class ProxyClient: BonDriver, @unchecked Sendable {
                 self.dispatch(packet)
             }
         }
-        t.name = "BonDriver_Proxy receiver"
-        t.qualityOfService = .userInteractive
         receiver = t
         t.start()
     }
@@ -167,7 +171,7 @@ public final class ProxyClient: BonDriver, @unchecked Sendable {
         if let r = receiver {
             receiver = nil
             // The last reference can be dropped on the receiver thread itself; don't self-join.
-            if r != Thread.current { receiverDone.wait() } else { return }
+            if !r.isCurrent { receiverDone.wait() } else { return }
         }
         socket.close()
     }

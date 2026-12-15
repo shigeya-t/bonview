@@ -1,4 +1,8 @@
+#if canImport(Darwin)
 import Foundation
+#else
+import FoundationEssentials
+#endif
 
 /// Real-time pacing for a recorded TS: maps the stream's PCR onto the wall clock so that a
 /// file is handed to the player no faster than it would arrive from a tuner.

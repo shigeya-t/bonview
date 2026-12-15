@@ -1,4 +1,9 @@
+import CoreSupport
+#if canImport(Darwin)
 import Foundation
+#else
+import FoundationEssentials
+#endif
 
 /// ARIB audio component descriptor (0xC4, carried in the EIT): describes one audio ES of an
 /// event, matched to the PMT by component_tag.
@@ -70,7 +75,7 @@ public struct AudioComponent: Equatable, Sendable, Codable {
         return streams.indices.map { i in
             if let c = matched[i] {
                 let text = c.text.split(whereSeparator: \.isNewline).joined(separator: "/")
-                    .trimmingCharacters(in: .whitespaces)
+                    .trimmingWhitespace()
                 if !text.isEmpty { return text }
                 if languagesDiffer, let l = langs[i] { return languageName(l) }
             }

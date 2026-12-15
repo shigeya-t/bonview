@@ -1,4 +1,9 @@
+import CoreSupport
+#if canImport(Darwin)
 import Foundation
+#else
+import FoundationEssentials
+#endif
 
 // MARK: - CRC
 
@@ -174,7 +179,7 @@ public struct ElementaryStreamInfo: Equatable, Sendable {
         case 0x11: return "AAC (LATM)"
         case 0x06: return "Private PES"
         case 0x0D: return "DSM-CC"
-        default: return String(format: "0x%02X", streamType)
+        default: return "0x" + streamType.hex(2)
         }
     }
 }
@@ -484,7 +489,9 @@ public enum TOT {
 }
 
 public enum AribTime {
-    public static let jst = TimeZone(identifier: "Asia/Tokyo")!
+    /// Without ICU (Android) the zone database may be unavailable; Japan has had no daylight saving
+    /// time since 1951, so a fixed +9 h is the same for broadcast times.
+    public static let jst = TimeZone(identifier: "Asia/Tokyo") ?? TimeZone(secondsFromGMT: 9 * 3600)!
 
     @inline(__always) static func bcd(_ b: UInt8) -> Int { Int(b >> 4) * 10 + Int(b & 0x0F) }
 

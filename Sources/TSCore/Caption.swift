@@ -1,4 +1,9 @@
+import CoreSupport
+#if canImport(Darwin)
 import Foundation
+#else
+import FoundationEssentials
+#endif
 
 // ARIB STD-B24 captions (字幕), carried as synchronized PES (stream_id 0xBD, data_identifier 0x80)
 // or asynchronous PES (0xBF, 0x81) on the stream with component_tag 0x30–0x37.
@@ -235,13 +240,13 @@ public struct CaptionFrame: Hashable, Sendable {
 
     public init() {}
 
-    public var isEmpty: Bool { glyphs.allSatisfy { $0.text.trimmingCharacters(in: .whitespaces).isEmpty } }
+    public var isEmpty: Bool { glyphs.allSatisfy { $0.text.trimmingWhitespace().isEmpty } }
 
     /// Plain text rows, top to bottom (ruby dropped) — for the simple display style and tests.
     public var lines: [String] {
         let rows = Dictionary(grouping: glyphs.filter { !$0.isSmall }) { Int(($0.y + $0.height).rounded()) }
         return rows.keys.sorted().compactMap { key in
-            let s = rows[key]!.sorted { $0.x < $1.x }.map(\.text).joined().trimmingCharacters(in: .whitespaces)
+            let s = rows[key]!.sorted { $0.x < $1.x }.map(\.text).joined().trimmingWhitespace()
             return s.isEmpty ? nil : s
         }
     }

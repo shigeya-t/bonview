@@ -1,5 +1,10 @@
 import BonDriver
+import CoreSupport
+#if canImport(Darwin)
 import Foundation
+#else
+import FoundationEssentials
+#endif
 import TSCore
 
 /// Programme guide acquisition: tunes each scanned channel in turn and collects its EIT
@@ -43,7 +48,7 @@ public final class EPGGrabber: @unchecked Sendable {
 
     public let options: Options
     public let collector = EPGCollector()
-    private let cancelLock = NSLock()
+    private let cancelLock = Lock()
     private var _cancelled = false
 
     public init(options: Options = Options()) {
@@ -88,7 +93,7 @@ public final class EPGGrabber: @unchecked Sendable {
             let start = ProcessInfo.processInfo.systemUptime
             var lastUpdate = start
             while !isCancelled {
-                Thread.sleep(forTimeInterval: 0.2)
+                WorkerThread.sleep(seconds: 0.2)
                 let now = ProcessInfo.processInfo.systemUptime
                 let receivingLogos = collector.isAssemblingCarousel
                     && collector.lastCarouselSection.map { now - $0 < options.carouselStallTimeout } == true

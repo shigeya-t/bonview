@@ -1,4 +1,8 @@
+#if canImport(Darwin)
 import Foundation
+#else
+import FoundationEssentials
+#endif
 
 /// ARIB STD-B24 8-unit character code → String (used by SI: service names, EPG text).
 ///

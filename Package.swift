@@ -48,16 +48,19 @@ let package = Package(
                 .linkedFramework("CoreVideo"), .linkedFramework("CoreFoundation"),
             ]
         ),
+        // Locks, threads and string helpers for the core modules, which use FoundationEssentials on
+        // Android (no NSLock / Thread there).
+        .target(name: "CoreSupport"),
         // IBonDriver abstraction + BonDriver_Proxy client (BonDriverProxy protocol compatible).
-        .target(name: "BonDriver"),
+        .target(name: "BonDriver", dependencies: ["CoreSupport"]),
         // The system zlib (macOS/iOS SDK, Android NDK): inflates compressed DSM-CC logo modules.
         .systemLibrary(name: "CZlib", path: "Sources/CZlib"),
         // MPEG-2 TS demux, PSI/SI tables and ARIB STD-B24 strings.
-        .target(name: "TSCore", dependencies: ["CZlib"]),
+        .target(name: "TSCore", dependencies: ["CZlib", "CoreSupport"]),
         // Decoding (FFmpeg/VideoToolbox) and A/V presentation (AVSampleBufferRenderSynchronizer).
         .target(name: "MediaCore", dependencies: ["CFFmpeg", "TSCore"]),
         // Channel scan (tune every channel, collect TSID/services from PAT/PMT/SDT).
-        .target(name: "ChannelScan", dependencies: ["BonDriver", "TSCore"]),
+        .target(name: "ChannelScan", dependencies: ["BonDriver", "TSCore", "CoreSupport"]),
         // Mirrors selected settings between UserDefaults and iCloud (NSUbiquitousKeyValueStore).
         .target(name: "SettingsSync"),
         // Guide and logo files shared between devices through an iCloud Drive folder (one subfolder per device).
@@ -73,6 +76,7 @@ let package = Package(
         // Read-only MCP server (stdio) over the programme guide and channel list the app saved.
         .target(name: "GuideMCP", dependencies: ["TSCore", "ChannelScan"]),
         .executableTarget(name: "bonview-mcp", dependencies: ["GuideMCP"]),
+        .testTarget(name: "CoreSupportTests", dependencies: ["CoreSupport"]),
         .testTarget(name: "BonDriverTests", dependencies: ["BonDriver"]),
         .testTarget(name: "TSCoreTests", dependencies: ["TSCore"]),
         .testTarget(name: "MediaCoreTests", dependencies: ["MediaCore", "TSCore"]),

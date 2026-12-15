@@ -1,4 +1,8 @@
+#if canImport(Darwin)
 import Foundation
+#else
+import FoundationEssentials
+#endif
 
 // Broadcaster logos (局ロゴ), ARIB TR-B14 / TR-B15.
 //

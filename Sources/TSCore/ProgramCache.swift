@@ -1,4 +1,8 @@
+#if canImport(Darwin)
 import Foundation
+#else
+import FoundationEssentials
+#endif
 
 /// Present / following events per service, collected from EIT p/f (actual and other) while
 /// watching. Answers "what is on now" for services other than the selected one, e.g. for the
