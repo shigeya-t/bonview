@@ -38,6 +38,7 @@ import androidx.compose.material.icons.filled.Fullscreen
 import androidx.compose.material.icons.filled.FullscreenExit
 import androidx.compose.material.icons.filled.PictureInPictureAlt
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
@@ -171,6 +172,11 @@ fun PlayerScreen(
               )
             }
           }
+          if (playing) {
+            IconButton(onClick = { model.stopPlayback(byUser = true) }) {
+              Icon(Icons.Filled.Stop, contentDescription = "停止", tint = Color.White)
+            }
+          }
           IconButton(onClick = exitFullScreen) {
             Icon(Icons.Filled.FullscreenExit, contentDescription = "全画面を終了", tint = Color.White)
           }
@@ -213,17 +219,37 @@ fun PlayerScreen(
       )
     },
   ) { padding ->
+    // The full-screen button shows for a few seconds after a tap on the picture.
+    var buttonShownAt by remember { mutableIntStateOf(0) }
+    var buttonVisible by remember { mutableStateOf(false) }
+    LaunchedEffect(buttonShownAt) {
+      if (buttonShownAt == 0) return@LaunchedEffect
+      buttonVisible = true
+      delay(3000)
+      buttonVisible = false
+    }
     Column(Modifier.padding(padding).fillMaxSize()) {
       Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).background(Color.Black).then(reportBounds)) {
         VideoSurface(model.session, Modifier.fillMaxSize())
         CaptionLayer(captions, showCaptions, captionStyle, state.videoWidth, state.videoHeight, Modifier.fillMaxSize())
         PictureGestures(
           fullScreen = false,
-          onSwipeUp = enterFullScreen, onSwipeDown = {}, onTap = {},
+          onSwipeUp = enterFullScreen, onSwipeDown = {},
+          onTap = { if (buttonVisible) buttonVisible = false else buttonShownAt++ },
           modifier = Modifier.fillMaxSize(),
         )
         VideoOverlay(state, model, localNetwork, onRequestLocalNetwork, Modifier.align(Alignment.Center))
-        if (profiles.isNotEmpty()) {
+        // Live TV can't pause: stop releases the stream and the tuner; the overlay's 再生 connects again.
+        if (buttonVisible && playing) {
+          IconButton(
+            onClick = { model.stopPlayback(byUser = true) },
+            modifier = Modifier.align(Alignment.BottomStart).padding(4.dp).size(40.dp)
+              .background(Color.Black.copy(alpha = 0.4f), CircleShape),
+          ) {
+            Icon(Icons.Filled.Stop, contentDescription = "停止", tint = Color.White)
+          }
+        }
+        if (buttonVisible && profiles.isNotEmpty()) {
           IconButton(
             onClick = enterFullScreen,
             modifier = Modifier.align(Alignment.BottomEnd).padding(4.dp).size(40.dp)
