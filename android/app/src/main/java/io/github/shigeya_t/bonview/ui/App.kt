@@ -18,6 +18,8 @@ import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import io.github.shigeya_t.bonview.Ads
+import io.github.shigeya_t.bonview.BannerAd
 import io.github.shigeya_t.bonview.PlayerModel
 import io.github.shigeya_t.bonview.ServerProfile
 
@@ -28,6 +30,7 @@ private sealed interface Screen {
   data object Scan : Screen
   data object EditChannels : Screen
   data object Guide : Screen
+  data object Licenses : Screen
 }
 
 /**
@@ -37,6 +40,7 @@ private sealed interface Screen {
 @Composable
 fun App(
   model: PlayerModel,
+  ads: Ads,
   onRequestLocalNetwork: () -> Unit,
   inPictureInPicture: Boolean,
   onPictureInPicture: (() -> Unit)?,
@@ -60,17 +64,24 @@ fun App(
           onScan = { screen = Screen.Scan },
           onPictureInPicture = onPictureInPicture,
           onVideoBounds = onVideoBounds,
+          banner = { BannerAd(ads) },
         )
         Screen.Settings -> {
           BackHandler { screen = Screen.Player }
           SettingsScreen(
             model,
+            ads,
             onBack = { screen = Screen.Player },
             onEdit = { screen = Screen.EditServer(it, isNew = false) },
             onAdd = { screen = Screen.EditServer(ServerProfile(), isNew = true) },
             onScan = { screen = Screen.Scan },
             onEditChannels = { screen = Screen.EditChannels },
+            onLicenses = { screen = Screen.Licenses },
           )
+        }
+        Screen.Licenses -> {
+          BackHandler { screen = Screen.Settings }
+          LicensesScreen(onBack = { screen = Screen.Settings })
         }
         Screen.Scan -> {
           val back = {

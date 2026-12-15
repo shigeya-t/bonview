@@ -1,5 +1,6 @@
 package io.github.shigeya_t.bonview.ui
 
+import android.app.Activity
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -35,8 +36,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import io.github.shigeya_t.bonview.Ads
+import io.github.shigeya_t.bonview.BuildConfig
 import io.github.shigeya_t.bonview.NativeCore
 import io.github.shigeya_t.bonview.PlayerModel
 import io.github.shigeya_t.bonview.ServerProfile
@@ -46,12 +50,15 @@ import io.github.shigeya_t.bonview.SessionState
 @Composable
 fun SettingsScreen(
   model: PlayerModel,
+  ads: Ads,
   onBack: () -> Unit,
   onEdit: (ServerProfile) -> Unit,
   onAdd: () -> Unit,
   onScan: () -> Unit,
   onEditChannels: () -> Unit,
+  onLicenses: () -> Unit,
 ) {
+  val activity = LocalContext.current as? Activity
   val profiles by model.profiles.collectAsState()
   val scanned by model.scanned.collectAsState()
   val autoGrab by model.epgAutoGrab.collectAsState()
@@ -142,10 +149,15 @@ fun SettingsScreen(
       HorizontalDivider()
       SectionHeader("情報")
       Text(
-        "BonView 0.1.0\nFFmpeg ${NativeCore.ffmpegVersion()} (LGPL 2.1)",
+        "BonView ${BuildConfig.VERSION_NAME}\nFFmpeg ${NativeCore.ffmpegVersion()} (LGPL 2.1)",
         style = MaterialTheme.typography.bodySmall,
         modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
       )
+      SettingsRow("ライセンス", null, enabled = true, onClick = onLicenses)
+      // Where the consent rules (GDPR) need a way back to the choices made in Google's form.
+      if (ads.privacyOptionsRequired && activity != null) {
+        SettingsRow("広告のプライバシー設定", null, enabled = true) { ads.showPrivacyOptions(activity) }
+      }
     }
   }
 }

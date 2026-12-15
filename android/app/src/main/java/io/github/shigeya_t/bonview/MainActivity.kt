@@ -26,6 +26,7 @@ import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
   private val model: PlayerModel by viewModels()
+  private val ads = Ads()
   private var started = false
   private var askedThisLaunch = false
 
@@ -46,9 +47,11 @@ class MainActivity : ComponentActivity() {
     // Watching TV: keep the screen on while the app is open.
     window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
     addOnPictureInPictureModeChangedListener { inPictureInPicture.value = it.isInPictureInPictureMode }
+    if (intent.hasExtra("BonViewScreenshots")) Ads.setScreenshotMode(this, intent.getBooleanExtra("BonViewScreenshots", false))
     setContent {
       App(
         model,
+        ads,
         onRequestLocalNetwork = ::askLocalNetwork,
         inPictureInPicture = inPictureInPicture.value,
         onPictureInPicture = if (pipSupported) ::enterPip else null,
@@ -72,6 +75,8 @@ class MainActivity : ComponentActivity() {
     } else if (!askedThisLaunch) {
       askLocalNetwork()
     }
+    // Consent (and Google's form where needed), then the ads SDK; not over a PiP window.
+    if (!isInPictureInPictureMode) lifecycleScope.launch { ads.gatherConsent(this@MainActivity) }
   }
 
   override fun onResume() {

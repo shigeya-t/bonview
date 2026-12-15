@@ -80,6 +80,7 @@ fun PlayerScreen(
   onScan: () -> Unit,
   onPictureInPicture: (() -> Unit)?,
   onVideoBounds: (Rect) -> Unit,
+  banner: @Composable () -> Unit,
 ) {
   val state by model.state.collectAsState()
   val localNetwork by model.localNetworkAllowed.collectAsState()
@@ -160,6 +161,8 @@ fun PlayerScreen(
       ProgramInfo(state, model)
       ServiceChips(state, model)
       PlayerPanel(state, model, panelTab, { panelTab = it }, Modifier.weight(1f)) { ChannelList(state, model, onScan, it) }
+      // The ad: at the bottom of the portrait layout only, never over the picture in full screen.
+      banner()
     }
   }
 }

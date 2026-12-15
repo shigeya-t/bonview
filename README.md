@@ -51,6 +51,7 @@ flowchart LR
 - [番組表](#番組表)
 - [番組表のサイレント更新](#番組表のサイレント更新)
 - [iPhone / iPad 版](#iphone--ipad-版)
+- [Android 版](#android-版)
 - [iCloud での共有](#icloud-での共有)
 - [番組表の MCP サーバー](#番組表の-mcp-サーバー)
 - [コマンドラインツール bdpcat](#コマンドラインツール-bdpcat)
@@ -73,6 +74,7 @@ flowchart LR
 | **サーバー側のスクランブル解除** | HaijinW 版 BonDriverProxyEx に B25 解除を要求できます（[詳しく](#bondriverproxyex-を使う場合推奨)） |
 | **TS ファイルの再生** | 録画済みの `.ts` / `.m2ts` を開けます |
 | **iPhone / iPad 版** | 同じ機能を iOS / iPadOS でも。設定・番組表・局ロゴは iCloud で端末間に共有できます |
+| **Android 版** | 視聴・チャンネルスキャン・番組表・字幕・局ロゴ・バックグラウンド再生を Android でも（開発中。ソースからビルドできます） |
 | **AI から番組表を検索** | 付属の MCP サーバー `bonview-mcp` で、Claude などから番組表を参照できます |
 
 ## はじめかた
@@ -91,6 +93,7 @@ flowchart LR
 | OS | macOS 14 Sonoma 以降（配布版は Apple シリコン専用。Intel Mac は[ソースからビルド](#macos-版をビルドする)してください） |
 | サーバー | BonDriverProxyEx / BonDriverProxy / BonDriverProxy_Linux / BonDriverTunnel のいずれか |
 | iPhone / iPad | iOS / iPadOS 17 以降（[App Store](https://apps.apple.com/jp/app/bonview/id6838749673)、広告が表示されます。[iPhone / iPad 版](#iphone--ipad-版)） |
+| Android | Android 9 以降（開発中、まだ配布していません。広告が表示されます。[Android 版](#android-版)） |
 
 [Releases](https://github.com/shigeya-t/bonview/releases) から `BonView-<版>-macOS-arm64.zip` をダウンロードし、展開した `BonView.app` を「アプリケーション」フォルダに移して開いてください。
 
@@ -401,6 +404,29 @@ iPhone / iPad 用のアプリを [App Store](https://apps.apple.com/jp/app/bonvi
 - バージョンは macOS 版と同じ番号です（例: 0.1.3 (4)）。
 - プライバシーポリシー：[docs/privacy.md](docs/privacy.md)（開発者は個人情報を収集しません。iOS 版の広告については Google が端末の情報を受け取ります）。外部テストの審査の準備は [docs/testflight-review.md](docs/testflight-review.md)、App Store 申請の準備は [docs/app-store-review.md](docs/app-store-review.md) にまとめています。サポート：[docs/support.md](docs/support.md)。
 
+## Android 版
+
+Android 用のアプリを開発中です（Android 9 以降）。まだ Google Play では配布していないので、[ソースからビルド](#android-版をビルドする)してください。
+
+**できること**
+
+- サーバーの登録（BonDriverProxy(Ex) / BonDriverTunnel）、チャンネルスキャン、チャンネルの並べ替えと非表示、番組表、字幕・文字スーパー、音声・二重音声の切り替え、局ロゴ。
+- 縦向きでは、映像の下に番組情報とパネル（チャンネル / 番組 / 音声・字幕 / 情報）を表示します。横向きでは全画面になります。
+- 画面の下に広告（Google AdMob のバナー）を表示します。全画面表示とピクチャー・イン・ピクチャーでは表示しません。
+- TS ファイルの再生、iCloud での共有、スクリーンショット、Wake on LAN はありません。
+
+**バックグラウンド再生**
+
+- 設定の「バックグラウンドで音声を再生」をオンにすると、ほかのアプリに切り替えたり画面を消したりしても音声の再生を続けます（映像のデコードは止めます）。ホーム画面に戻ると、映像はピクチャー・イン・ピクチャーで表示されます。
+- 通知とロック画面のメディア操作から、停止・チャンネル切り替えができます。停止すると切断してチューナーを空けます。
+- オフのときは、アプリを離れると切断し、戻ると再接続します。
+
+**注意**
+
+- Android 17 以降では、LAN 上のサーバーに接続するために「付近のデバイス」の許可を求められます。許可しないと接続できません。
+- 地域によっては、初回の起動時に広告に関する Google の同意画面が表示されます。選んだ内容は設定の「広告のプライバシー設定」から変えられます。
+- プライバシーポリシーは iOS 版と共通です：[docs/privacy.md](docs/privacy.md)。
+
 ## iCloud での共有
 
 同じ Apple アカウントの Mac・iPhone・iPad の間で、設定と番組表を共有できます。
@@ -542,6 +568,21 @@ GENERATE_ONLY=1 DEVELOPMENT_TEAM=<チーム ID> scripts/build_ios.sh   # 実機�
 - 広告は [Google Mobile Ads SDK](https://developers.google.com/admob/ios) と同意管理の UMP SDK を Swift Package Manager で使います（`iOS/project.yml`）。AdMob の ID は `iOS/AdMob.xcconfig` にあり、既定は Google のテスト用 ID です。本番の ID は `iOS/AdMob.local.xcconfig`（コミットしません）に `ADMOB_APP_ID = …` / `ADMOB_BANNER_UNIT_ID = …` と書きます。Debug ビルドは常にテスト広告を表示します。
 - `scripts/build_ffmpeg_ios.sh` が、macOS 版と同じ版・同じ構成の FFmpeg を実機（arm64）とシミュレーター（arm64）向けにビルドし、`build/ffmpeg-ios/lib*.xcframework`（動的フレームワーク）を作ります。アプリの `Frameworks` に同梱します。`Package.swift` はこれがあるときだけ iOS 用に使います。
 
+### Android 版をビルドする
+
+JDK 17 以降、Android SDK（platform 37）と NDK r30、[Swift SDK for Android](https://www.swift.org/documentation/articles/swift-sdk-for-android-getting-started.html) と同じ版の swift.org のツールチェーン（既定は 6.4.3）が必要です。
+
+```bash
+cd android
+./gradlew assembleDebug                      # app/build/outputs/apk/debug/app-debug.apk（arm64-v8a と x86_64）
+./gradlew assembleDebug -Pabis=arm64-v8a     # 1 つの ABI だけ
+```
+
+- Gradle は、まず `scripts/build_android_native.sh` で Android 用の FFmpeg（`scripts/build_ffmpeg_android.sh`、macOS 版と同じ版・同じ構成の共有ライブラリ）と、Swift のコア（`BonDriver` / `TSCore` / `ChannelScan` / `PlaybackCore`）と JNI の層（`android/native`）をビルドし、APK に入れます。画面は Kotlin と Jetpack Compose です。
+- エミュレーターからは、ホストの Mac で動かしたモックサーバーに `10.0.2.2` で接続できます。
+- 広告は Google Mobile Ads SDK と UMP SDK を使います（`android/app/build.gradle.kts`）。既定は Google のテスト用 ID です。本番の ID は `android/local.properties`（コミットしません。`android/local.properties.example` を参照）に `admob.appId=…` / `admob.bannerUnitId=…` と書きます。リリースビルドだけが使い、デバッグビルドは常にテスト広告を表示します。リリースの署名鍵も同じファイルに書きます。
+- `scripts/build_android_core.sh --test` で、コアのテストを adb でつないだ端末（エミュレーター）で実行できます。
+
 ### 配布用パッケージを作る
 
 ```bash
@@ -603,6 +644,8 @@ Swift Package Manager の 1 つのパッケージで、次のモジュールに�
 | `BonView` | macOS アプリ本体（`macOS/BonView`、`Info.plist` などは `macOS/Resources`） |
 | `Shared/` | アプリのモデル・番組表・字幕描画など、macOS 版と iOS 版で共通のコード（macOS のターゲットからはシンボリックリンク `macOS/BonView/Shared` で参照） |
 | `iOS/` | iOS / iPadOS アプリ（XcodeGen の `project.yml` と iOS 用の画面） |
+| `PlaybackCore` | デコードと再生のパイプライン（macOS / iOS / Android で共通、Android では音声のクロックで映像を同期） |
+| `android/` | Android アプリ（Gradle、Kotlin + Jetpack Compose。`android/native` は JNI の層の Swift パッケージ） |
 | `bdpcat` | コマンドラインクライアント |
 | `GuideMCP` / `bonview-mcp` | 保存された番組表を提供する MCP サーバー（stdio） |
 
@@ -627,6 +670,7 @@ BonView のソースコードは [MIT License](LICENSE) で公開しています
 - BonDriverProxy のプロトコル実装は [BonDriverProxy_Linux](https://github.com/u-n-k-n-o-w-n/BonDriverProxy_Linux)（MIT License）を、BonDriverTunnel のプロトコル実装は [BonDriverTunnel](https://github.com/xtne6f/BonDriverTunnel)（MIT License）を参考に、Swift で書き直したものです。
 - ARIB 外字（追加記号・追加漢字）の Unicode 対応表は [libaribcaption](https://github.com/xqq/libaribcaption)（ISC 形式のライセンス）のものを使っています（`Sources/TSCore/ARIBGaiji.swift` に著作権表示を記載）。
 - `.app` に同梱する [FFmpeg](https://ffmpeg.org/) は LGPL 2.1 以降のライセンスです（GPL / nonfree の部品は有効にしていません）。動的ライブラリとして `Contents/Frameworks` に置いてあり、差し替えられます。ビルド手順（configure の設定）は `scripts/build_ffmpeg.sh` にあります。改変していないソースは、各リリースに添付しているほか、[ffmpeg.org](https://ffmpeg.org/releases/) からも入手できます。iOS 版も同じ FFmpeg を動的フレームワークとして `BonView.app/Frameworks` に同梱します（`scripts/build_ffmpeg_ios.sh`）。
-- iOS 版は広告の表示に Google Mobile Ads SDK と User Messaging Platform SDK（Google の利用規約に従うバイナリ）を使っています。
+- iOS 版と Android 版は広告の表示に Google Mobile Ads SDK と User Messaging Platform SDK（Google の利用規約に従うバイナリ）を使っています。
+- Android 版は同じ FFmpeg を共有ライブラリ（`lib*.so`）として APK に同梱します（`scripts/build_ffmpeg_android.sh`）。Swift の標準ライブラリ・Foundation（Apache License 2.0、Runtime Library Exception 付き）、Jetpack・Kotlin（Apache License 2.0）も含みます。アプリの設定 > ライセンスにライセンス文を表示します。
 - アプリの「BonView について」に、BonView・FFmpeg・libaribcaption のクレジットを表示します（`macOS/Resources/Credits.html`）。ライセンス文は `BonView.app/Contents/Resources/Licenses/` に入っています。
 - `FFMPEG_PREFIX` で Homebrew の FFmpeg（GPL 構成）を使ってビルドしたバイナリを配布する場合は、GPL の条件に従う必要があります。
