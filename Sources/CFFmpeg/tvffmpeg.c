@@ -15,6 +15,7 @@
 
 static const AVRational kTB90k = {1, 90000};
 
+#ifdef __APPLE__
 // Redeclared weak so the NULL checks below are meaningful (the dylibs are weak-linked; a missing
 // library leaves its symbols NULL instead of aborting at launch).
 extern unsigned avcodec_version(void) __attribute__((weak_import));
@@ -45,6 +46,11 @@ const char *tv_ffmpeg_missing_libraries(void) {
 const char *tv_ffmpeg_version(void) {
     return av_version_info ? av_version_info() : NULL;
 }
+#else
+// Android: the libraries are part of the app and linked normally.
+const char *tv_ffmpeg_missing_libraries(void) { return NULL; }
+const char *tv_ffmpeg_version(void) { return av_version_info(); }
+#endif
 
 struct TVDecoder {
     int streamType;
@@ -65,8 +71,10 @@ struct TVDecoder {
     int gW, gH, gFmt, gSarN, gSarD, gCs, gRange;
     struct SwsContext *sws;
     int sW, sH, sFmt;
+#ifdef __APPLE__
     CVPixelBufferPoolRef pool;
     int poolW, poolH;
+#endif
 
     // Audio
     SwrContext *swr;
@@ -129,6 +137,7 @@ static int open_codec(TVDecoder *d) {
     d->ctx->pkt_timebase = kTB90k;
 
     d->hwActive = 0;
+#ifdef __APPLE__
     if (d->isVideo && d->wantHW && (id == AV_CODEC_ID_H264 || id == AV_CODEC_ID_HEVC)) {
         AVBufferRef *hw = NULL;
         if (av_hwdevice_ctx_create(&hw, AV_HWDEVICE_TYPE_VIDEOTOOLBOX, NULL, NULL, 0) == 0) {
@@ -136,6 +145,7 @@ static int open_codec(TVDecoder *d) {
             d->hwActive = 1;
         }
     }
+#endif
     if (d->isVideo) {
         d->ctx->get_format = get_format;
         if (!d->hwActive) d->ctx->thread_count = 0; // auto
@@ -187,7 +197,9 @@ void tv_decoder_destroy(TVDecoder *d) {
     if (!d) return;
     free_graph(d);
     if (d->sws) sws_freeContext(d->sws);
+#ifdef __APPLE__
     if (d->pool) CVPixelBufferPoolRelease(d->pool);
+#endif
     if (d->swr) swr_free(&d->swr);
     av_channel_layout_uninit(&d->swrLayout);
     if (d->parser) av_parser_close(d->parser);
@@ -207,6 +219,7 @@ const char *tv_decoder_description(TVDecoder *d) { return d->desc; }
 
 // ---------------------------------------------------------------- video
 
+#ifdef __APPLE__
 static void attach_color(CVPixelBufferRef pb, const AVFrame *f) {
     int sd = f->height <= 576;
     CFStringRef matrix = sd ? kCVImageBufferYCbCrMatrix_ITU_R_601_4 : kCVImageBufferYCbCrMatrix_ITU_R_709_2;
@@ -297,6 +310,59 @@ static void emit_software_frame(TVDecoder *d, AVFrame *f, int64_t pts) {
     d->vcb(d->vctx, pb, pts, f->sample_aspect_ratio.num, f->sample_aspect_ratio.den);
     CVPixelBufferRelease(pb);
 }
+#else
+// Android: hand over a reference to the frame (I420), converting only other formats (10-bit HEVC).
+static void emit_software_frame(TVDecoder *d, AVFrame *f, int64_t pts) {
+    if (!d->vcb) return;
+    AVFrame *out = NULL;
+    if (f->format == AV_PIX_FMT_YUV420P || f->format == AV_PIX_FMT_YUVJ420P) {
+        out = av_frame_clone(f);
+    } else {
+        int w = f->width, h = f->height;
+        if (!d->sws || d->sW != w || d->sH != h || d->sFmt != f->format) {
+            if (d->sws) sws_freeContext(d->sws);
+            d->sws = sws_getContext(w, h, (enum AVPixelFormat)f->format, w, h, AV_PIX_FMT_YUV420P, SWS_BILINEAR, NULL, NULL, NULL);
+            d->sW = w; d->sH = h; d->sFmt = f->format;
+            if (!d->sws) return;
+        }
+        out = av_frame_alloc();
+        if (!out) return;
+        out->format = AV_PIX_FMT_YUV420P;
+        out->width = w;
+        out->height = h;
+        if (av_frame_get_buffer(out, 0) < 0 || av_frame_copy_props(out, f) < 0) { av_frame_free(&out); return; }
+        sws_scale(d->sws, (const uint8_t *const *)f->data, f->linesize, 0, h, out->data, out->linesize);
+    }
+    if (!out) return;
+    d->vcb(d->vctx, (TVFrame *)out, pts, f->sample_aspect_ratio.num, f->sample_aspect_ratio.den);
+}
+
+int tv_frame_width(const TVFrame *t) { return ((const AVFrame *)t)->width; }
+int tv_frame_height(const TVFrame *t) { return ((const AVFrame *)t)->height; }
+const uint8_t *tv_frame_plane(const TVFrame *t, int i) { return (i >= 0 && i < 3) ? ((const AVFrame *)t)->data[i] : NULL; }
+int tv_frame_stride(const TVFrame *t, int i) { return (i >= 0 && i < 3) ? ((const AVFrame *)t)->linesize[i] : 0; }
+
+int tv_frame_matrix(const TVFrame *t) {
+    const AVFrame *f = (const AVFrame *)t;
+    switch (f->colorspace) {
+    case AVCOL_SPC_BT709: return TV_MATRIX_BT709;
+    case AVCOL_SPC_BT2020_NCL: return TV_MATRIX_BT2020;
+    case AVCOL_SPC_SMPTE170M:
+    case AVCOL_SPC_BT470BG: return TV_MATRIX_BT601;
+    default: return f->height <= 576 ? TV_MATRIX_BT601 : TV_MATRIX_BT709;
+    }
+}
+
+int tv_frame_full_range(const TVFrame *t) {
+    const AVFrame *f = (const AVFrame *)t;
+    return f->color_range == AVCOL_RANGE_JPEG || f->format == AV_PIX_FMT_YUVJ420P;
+}
+
+void tv_frame_release(TVFrame *t) {
+    AVFrame *f = (AVFrame *)t;
+    av_frame_free(&f);
+}
+#endif
 
 static int build_graph(TVDecoder *d, const AVFrame *f) {
     free_graph(d);
@@ -355,6 +421,7 @@ fail:
 }
 
 static void handle_video(TVDecoder *d, AVFrame *f) {
+#ifdef __APPLE__
     if (f->format == AV_PIX_FMT_VIDEOTOOLBOX) {
         CVPixelBufferRef pb = (CVPixelBufferRef)f->data[3];
         if (pb && d->vcb) {
@@ -363,6 +430,7 @@ static void handle_video(TVDecoder *d, AVFrame *f) {
         }
         return;
     }
+#endif
     if (d->deinterlace == TV_DEINTERLACE_OFF) {
         emit_software_frame(d, f, to90k(f->best_effort_timestamp, kTB90k));
         return;

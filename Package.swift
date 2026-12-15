@@ -16,6 +16,12 @@ let iosFFmpegTargets: [Target] = ffmpegLibraries.compactMap { lib in
     return .binaryTarget(name: "lib\(lib)", path: path)
 }
 
+// Android: the same FFmpeg from `scripts/build_ffmpeg_android.sh` (build/ffmpeg-android/<abi>), linked
+// normally (the libraries ship in the APK). ANDROID_ABI picks the libraries (arm64-v8a or x86_64); the
+// headers are the same for both.
+let androidABI = Context.environment["ANDROID_ABI"] ?? "arm64-v8a"
+let androidFFmpeg = "\(Context.packageDirectory)/build/ffmpeg-android/\(androidABI)"
+
 let package = Package(
     name: "BonView",
     platforms: [.macOS(.v14), .iOS(.v17)],
@@ -37,7 +43,8 @@ let package = Package(
         .target(
             name: "CFFmpeg",
             dependencies: iosFFmpegTargets.map { .target(name: $0.name, condition: .when(platforms: [.iOS])) },
-            cSettings: [.unsafeFlags(["-I\(ffmpegPrefix)/include"], .when(platforms: [.macOS]))],
+            cSettings: [.unsafeFlags(["-I\(ffmpegPrefix)/include"], .when(platforms: [.macOS])),
+                        .unsafeFlags(["-I\(androidFFmpeg)/include"], .when(platforms: [.android]))],
             linkerSettings: [
                 // rpath: Contents/Frameworks inside BonView.app, the prefix for `swift run` / `swift test`.
                 .unsafeFlags(["-L\(ffmpegPrefix)/lib",
@@ -45,7 +52,9 @@ let package = Package(
                               "-Xlinker", "-rpath", "-Xlinker", "\(ffmpegPrefix)/lib"]
                     + ffmpegLibraries.flatMap { ["-Xlinker", "-weak-l\($0)"] },
                     .when(platforms: [.macOS])),
-                .linkedFramework("CoreVideo"), .linkedFramework("CoreFoundation"),
+                .unsafeFlags(["-L\(androidFFmpeg)/lib"] + ffmpegLibraries.map { "-l\($0)" }, .when(platforms: [.android])),
+                .linkedFramework("CoreVideo", .when(platforms: [.macOS, .iOS])),
+                .linkedFramework("CoreFoundation", .when(platforms: [.macOS, .iOS])),
             ]
         ),
         // Locks, threads and string helpers for the core modules, which use FoundationEssentials on
@@ -57,8 +66,11 @@ let package = Package(
         .systemLibrary(name: "CZlib", path: "Sources/CZlib"),
         // MPEG-2 TS demux, PSI/SI tables and ARIB STD-B24 strings.
         .target(name: "TSCore", dependencies: ["CZlib", "CoreSupport"]),
-        // Decoding (FFmpeg/VideoToolbox) and A/V presentation (AVSampleBufferRenderSynchronizer).
-        .target(name: "MediaCore", dependencies: ["CFFmpeg", "TSCore"]),
+        // Decoding shared with Android: the Swift side of CFFmpeg (pictures are CVPixelBuffers on Apple
+        // platforms, I420 VideoFrames on Android) and PTS unwrapping.
+        .target(name: "PlaybackCore", dependencies: ["CFFmpeg"]),
+        // Apple playback: TSPlayer and A/V presentation (AVSampleBufferRenderSynchronizer).
+        .target(name: "MediaCore", dependencies: ["CFFmpeg", "PlaybackCore", "TSCore"]),
         // Channel scan (tune every channel, collect TSID/services from PAT/PMT/SDT).
         .target(name: "ChannelScan", dependencies: ["BonDriver", "TSCore", "CoreSupport"]),
         // Mirrors selected settings between UserDefaults and iCloud (NSUbiquitousKeyValueStore).
@@ -79,6 +91,7 @@ let package = Package(
         .testTarget(name: "CoreSupportTests", dependencies: ["CoreSupport"]),
         .testTarget(name: "BonDriverTests", dependencies: ["BonDriver"]),
         .testTarget(name: "TSCoreTests", dependencies: ["TSCore"]),
+        .testTarget(name: "PlaybackCoreTests", dependencies: ["PlaybackCore", "TSCore"]),
         .testTarget(name: "MediaCoreTests", dependencies: ["MediaCore", "TSCore"]),
         .testTarget(name: "ChannelScanTests", dependencies: ["ChannelScan", "BonDriver", "TSCore"]),
         .testTarget(name: "SettingsSyncTests", dependencies: ["SettingsSync"]),
