@@ -1,6 +1,7 @@
 #if os(Android)
 import BonDriver
 import CBonViewJNI
+import ChannelScan
 import CoreSupport
 import Dispatch
 import FoundationEssentials
@@ -11,9 +12,32 @@ import TSCore
 /// `ServerProfile`. `proxy` and `tunnel` decode with the same defaults as there.
 struct ServerDescription: Decodable {
     enum Kind: String, Decodable { case proxy, tunnel }
+    /// The app's profile ID: names the programme guide file.
+    var id: String?
     var kind: Kind
     var proxy: ProxyConfig?
     var tunnel: TunnelConfig?
+
+    func makeDriver() throws -> BonDriver {
+        switch kind {
+        case .proxy: try ProxyClient.connect(config: proxy ?? ProxyConfig())
+        case .tunnel: try TunnelClient.connect(config: tunnel ?? TunnelConfig())
+        }
+    }
+}
+
+/// Where the driver's TS goes: the player (and the passive guide collector) or a channel scan.
+/// The driver reads the handler on its receive thread, so it is set once and switched here.
+final class TSRouter: @unchecked Sendable {
+    private let lock = Lock()
+    private var target: (Data) -> Void = { _ in }
+
+    func set(_ target: @escaping (Data) -> Void) { lock.withLock { self.target = target } }
+
+    func feed(_ data: Data) {
+        let t = lock.withLock { target }
+        t(data)
+    }
 }
 
 /// What the app shows, polled as JSON (`version` grows with every change).
@@ -69,6 +93,40 @@ struct SessionState: Encodable {
     var status = Status()
     var videoWidth = 0
     var videoHeight = 0
+    /// The latest (or running) channel scan.
+    var scan: ScanState?
+    /// The latest (or running) programme guide grab.
+    var grab: GrabState?
+    /// Grows when the programme guide changed (at most every few seconds): query it again.
+    var epgVersion = 0
+    /// End of the last programme in the guide (Unix seconds).
+    var epgLastEnd: Double?
+
+    struct ScanState: Encodable {
+        var id: Int
+        var running = true
+        var index = 0
+        var total = 0
+        var current = ""
+        var cancelled = false
+        var error: String?
+        /// Channels found so far, in scan order.
+        var found: [ScannedChannel] = []
+    }
+
+    struct GrabState: Encodable {
+        var id: Int
+        var running = true
+        var index = 0
+        var total = 0
+        var current = ""
+        var completeChannels = 0
+        var lockedChannels = 0
+        var cancelled = false
+        var error: String?
+        /// Finished without error or cancel: the app records the time of the last full grab.
+        var succeeded = false
+    }
 }
 
 /// One app's connection to a server and its player. The app talks to it through the C functions
@@ -76,17 +134,39 @@ struct SessionState: Encodable {
 /// drawing on the GL thread.
 final class Session: @unchecked Sendable {
     let player = AndroidPlayer(callbackQueue: DispatchQueue(label: "bonview.session.state"))
-    private let driverQueue = DispatchQueue(label: "bonview.session.driver")
-    private let lock = Lock()
+    let driverQueue = DispatchQueue(label: "bonview.session.driver")
+    let lock = Lock()
     private var state = SessionState()
-    private var driver: BonDriver?
+    var driver: BonDriver?
+    /// The connected server: the programme guide grab opens a second connection to it.
+    var server: ServerDescription?
+    var tuningSpaces: [TuningSpace] = []
     /// Bumped by connect / disconnect: work for an older connection is dropped.
-    private var generation = 0
+    var generation = 0
     private var latestTune = 0
     /// Last service watched per channel ("space-channel"), for this session's life.
     private var lastServices: [String: UInt16] = [:]
 
-    init() {
+    let router = TSRouter()
+    /// Programme guide data from the stream being watched.
+    let passiveEPG = EPGCollector()
+    let guide: GuideStore
+    // Scan and grab (Scan.swift); `lock`.
+    var scanner: ChannelScanner?
+    var scanCount = 0
+    var grabber: EPGGrabber?
+    var grabCount = 0
+    /// Transport stream the guide grab is on (for the tuner sharing check).
+    var grabbingTSID: UInt16?
+    /// The saved scan and the visible channel list entries in order (from the app).
+    var scannedChannels: [ScannedChannel] = []
+    var visibleEntries: [String] = []
+    private var timer: DispatchSourceTimer?
+
+    init(storage: String) {
+        guide = GuideStore(directory: storage + "/EPG")
+        let player = self.player, passive = passiveEPG
+        router.set { player.feed($0); passive.feed($0) }
         player.onServicesChanged = { [weak self] services in
             self?.update { s in
                 s.services = services.map { .init(id: $0.serviceID, name: $0.displayName, hasVideo: $0.hasVideo, isOneSeg: $0.isOneSeg) }
@@ -118,13 +198,18 @@ final class Session: @unchecked Sendable {
                 s.videoHeight = size.height
             }
         }
+        let t = DispatchSource.makeTimerSource(queue: guide.queue)
+        t.schedule(deadline: .now() + 1, repeating: 1)
+        t.setEventHandler { [weak self] in self?.tick() }
+        t.resume()
+        timer = t
     }
 
     private static func event(_ e: EventInfo) -> SessionState.Event {
         .init(title: e.title, text: e.text, start: e.start?.timeIntervalSince1970, duration: e.duration)
     }
 
-    private func update(_ body: (inout SessionState) -> Void) {
+    func update(_ body: (inout SessionState) -> Void) {
         lock.withLock {
             body(&state)
             state.version += 1
@@ -150,15 +235,16 @@ final class Session: @unchecked Sendable {
         disconnect()
         let gen = lock.withLock { generation }
         update { $0.connection = "connecting"; $0.error = nil }
-        let player = self.player
+        if guide.profile != description.id {
+            // Not the guide of the previous server: what the stream collected so far goes too.
+            passiveEPG.resetAll()
+            guide.load(profile: description.id)
+        }
+        let router = self.router
         driverQueue.async { [weak self] in
             do {
-                let d: BonDriver
-                switch description.kind {
-                case .proxy: d = try ProxyClient.connect(config: description.proxy ?? ProxyConfig())
-                case .tunnel: d = try TunnelClient.connect(config: description.tunnel ?? TunnelConfig())
-                }
-                d.tsHandler = { player.feed($0) }
+                let d = try description.makeDriver()
+                d.tsHandler = { router.feed($0) }
                 d.errorHandler = { [weak self] err in self?.failed(err.description, generation: gen) }
                 try d.openTuner()
                 let spaces = d.enumerateChannels()
@@ -166,7 +252,11 @@ final class Session: @unchecked Sendable {
                     d.release()
                     return
                 }
-                self.lock.withLock { self.driver = d }
+                self.lock.withLock {
+                    self.driver = d
+                    self.server = description
+                    self.tuningSpaces = spaces
+                }
                 self.update { s in
                     s.connection = "connected"
                     s.tunerName = d.tunerName
@@ -187,16 +277,22 @@ final class Session: @unchecked Sendable {
     }
 
     func disconnect() {
-        let d = lock.withLock { () -> BonDriver? in
+        let (d, scanner) = lock.withLock { () -> (BonDriver?, ChannelScanner?) in
             generation += 1
-            defer { driver = nil }
-            return driver
+            defer { driver = nil; server = nil }
+            return (driver, self.scanner)
         }
+        scanner?.cancel()
+        cancelEPGGrab()
+        guide.save()
         if let d { driverQueue.async { d.release() } }
         player.stop()
         update { s in
             let error = s.error, failed = s.connection == "failed"
+            let epgVersion = s.epgVersion, lastEnd = s.epgLastEnd
             s = SessionState(version: s.version)
+            s.epgVersion = epgVersion
+            s.epgLastEnd = lastEnd
             if failed { s.connection = "failed"; s.error = error }
         }
     }
@@ -206,7 +302,7 @@ final class Session: @unchecked Sendable {
     func tune(space: UInt32, channel: UInt32, service: UInt16?) {
         let (d, gen, tuneID, current) = lock.withLock { () -> (BonDriver?, Int, Int, SessionState.Channel?) in
             latestTune += 1
-            return (driver, generation, latestTune, state.current)
+            return (scanner == nil ? driver : nil, generation, latestTune, state.current)
         }
         guard let d else { return }
         if let service, current?.space == space, current?.index == channel, !lock.withLock({ state.tuning || state.locked }) {
@@ -224,13 +320,14 @@ final class Session: @unchecked Sendable {
             s.present = nil
             s.following = nil
         }
-        let player = self.player
+        let player = self.player, passive = passiveEPG
         driverQueue.async { [weak self] in
             guard let self, self.lock.withLock({ self.latestTune == tuneID && self.generation == gen }) else { return }
             let result = Result { try d.setChannel(space: space, channel: channel) }
             if case .success(.tuned) = result {
                 player.reset()
                 player.selectService(preferred)
+                passive.resetStream()
             }
             guard self.lock.withLock({ self.latestTune == tuneID && self.generation == gen }) else { return }
             switch result {
@@ -289,7 +386,11 @@ final class Session: @unchecked Sendable {
         bvgl_draw(renderer, width, height)
     }
 
+    /// The current state (a copy).
+    var snapshot: SessionState { lock.withLock { state } }
+
     deinit {
+        timer?.cancel()
         lock.withLock { generation += 1 }
         if let d = driver { d.release() }
     }

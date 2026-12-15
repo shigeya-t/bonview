@@ -3,19 +3,24 @@ package io.github.shigeya_t.bonview
 import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.File
 
 /**
- * The app's model: the saved servers and the native session (connection + player), whose state
- * is polled into [state].
+ * The app's model: the saved servers, their channel lists and the native session (connection,
+ * player, channel scan, programme guide), whose state is polled into [state].
  */
 class PlayerModel(application: Application) : AndroidViewModel(application) {
   private val settings = Settings(application)
-  val session: Long = NativeCore.create()
+  val session: Long = NativeCore.create(application.filesDir.absolutePath.toByteArray(Charsets.UTF_8))
 
   private val _state = MutableStateFlow(SessionState())
   val state: StateFlow<SessionState> = _state.asStateFlow()
@@ -44,15 +49,50 @@ class PlayerModel(application: Application) : AndroidViewModel(application) {
     _localNetworkAllowed.value = allowed
   }
 
+  // Channel list of the current server.
+  private val _scanned = MutableStateFlow<List<ScannedChannel>>(emptyList())
+  val scanned: StateFlow<List<ScannedChannel>> = _scanned.asStateFlow()
+  /** Every viewable scanned service, in the user's order. */
+  private val _entries = MutableStateFlow<List<ChannelEntry>>(emptyList())
+  val entries: StateFlow<List<ChannelEntry>> = _entries.asStateFlow()
+  private val _hidden = MutableStateFlow<Set<String>>(emptySet())
+  val hidden: StateFlow<Set<String>> = _hidden.asStateFlow()
+  val visibleEntries: List<ChannelEntry> get() = _entries.value.filter { it.id !in _hidden.value }
+
+  /** Programme on air per entry ID, refreshed when the guide changes and every minute. */
+  private val _onAir = MutableStateFlow<Map<String, GuideEvent>>(emptyMap())
+  val onAir: StateFlow<Map<String, GuideEvent>> = _onAir.asStateFlow()
+
+  private val _epgAutoGrab = MutableStateFlow(settings.epgAutoGrab)
+  val epgAutoGrab: StateFlow<Boolean> = _epgAutoGrab.asStateFlow()
+  private val _epgLastGrab = MutableStateFlow(0L)
+  val epgLastGrab: StateFlow<Long> = _epgLastGrab.asStateFlow()
+
+  /** Spaces of the scan being run (the others keep their saved result). */
+  private var scanSpaces: Set<Int> = emptySet()
+  private var handledScan = -1
+  private var handledGrab = -1
+  private var lastAutoCheck = 0L
+  /** The user stopped a grab: no automatic one until the next connection. */
+  private var grabCancelled = false
+
   init {
     NativeCore.setVolume(session, _volume.value, false)
+    loadChannels()
     viewModelScope.launch {
+      var lastMinute = 0L
       while (true) {
         NativeCore.state(session, _state.value.version)?.let { bytes ->
           val old = _state.value
           val new = SessionState.parse(String(bytes, Charsets.UTF_8))
           _state.value = new
           stateChanged(old, new)
+        }
+        val now = System.currentTimeMillis()
+        if (now / 60_000 != lastMinute) {
+          lastMinute = now / 60_000
+          refreshOnAir()
+          checkAutoGrab()
         }
         delay(100)
       }
@@ -61,17 +101,47 @@ class PlayerModel(application: Application) : AndroidViewModel(application) {
 
   private fun stateChanged(old: SessionState, new: SessionState) {
     val profile = currentProfile ?: return
+    val connected = new.connection == SessionState.Connection.CONNECTED
     // Just connected: go to the last channel (or the first).
-    if (old.connection != SessionState.Connection.CONNECTED && new.connection == SessionState.Connection.CONNECTED && new.current == null) {
-      val all = new.spaces.flatMap { it.channels }
-      val last = settings.lastChannel(profile.id)
-      val ch = all.firstOrNull { it.space == last?.first && it.index == last.second } ?: all.firstOrNull()
-      if (ch != null) tune(ch, if (ch.space == last?.first && ch.index == last.second) last.third else null)
+    if (old.connection != SessionState.Connection.CONNECTED && connected && new.current == null) {
+      tuneToLastChannel(new)
+      lastAutoCheck = 0
+      grabCancelled = false
+      checkAutoGrab()
     }
     // Remember where we are.
     val cur = new.current
     if (cur != null && !new.tuning && !new.locked && (cur != old.current || new.selectedService != old.selectedService)) {
       settings.setLastChannel(profile.id, cur.space, cur.index, new.selectedService)
+    }
+    new.scan?.let { scan ->
+      if (!scan.running && scan.id != handledScan) {
+        handledScan = scan.id
+        scanFinished(profile, scan, new)
+      }
+    }
+    new.grab?.let { grab ->
+      if (!grab.running && grab.id != handledGrab) {
+        handledGrab = grab.id
+        if (grab.succeeded) {
+          val now = System.currentTimeMillis()
+          settings.setEpgLastGrab(profile.id, now)
+          _epgLastGrab.value = now
+        }
+      }
+    }
+    if (new.epgVersion != old.epgVersion) refreshOnAir()
+  }
+
+  private fun tuneToLastChannel(state: SessionState) {
+    val profile = currentProfile ?: return
+    val all = state.spaces.flatMap { it.channels }
+    val last = settings.lastChannel(profile.id)
+    val lastCh = all.firstOrNull { it.space == last?.first && it.index == last.second }
+    when {
+      lastCh != null -> tune(lastCh, last?.third)
+      visibleEntries.isNotEmpty() -> tune(visibleEntries.first())
+      all.isNotEmpty() -> tune(all.first())
     }
   }
 
@@ -103,6 +173,10 @@ class PlayerModel(application: Application) : AndroidViewModel(application) {
     NativeCore.tune(session, channel.space, channel.index, service ?: -1)
   }
 
+  fun tune(entry: ChannelEntry) {
+    NativeCore.tune(session, entry.channel.space, entry.channel.channel, entry.service.id)
+  }
+
   fun selectService(id: Int) = NativeCore.selectService(session, id)
 
   fun selectAudio(index: Int) = NativeCore.selectAudio(session, index)
@@ -125,6 +199,7 @@ class PlayerModel(application: Application) : AndroidViewModel(application) {
     _currentProfileId.value = id
     settings.currentProfileId = id
     NativeCore.disconnect(session)
+    loadChannels()
     if (active) connect()
   }
 
@@ -146,11 +221,207 @@ class PlayerModel(application: Application) : AndroidViewModel(application) {
     _profiles.value = list
     settings.profiles = list
     settings.removeData(id)
+    File(getApplication<Application>().filesDir, "EPG/$id.json").delete()
     if (_currentProfileId.value == id) {
       NativeCore.disconnect(session)
       _currentProfileId.value = list.firstOrNull()?.id
       settings.currentProfileId = _currentProfileId.value
+      loadChannels()
       if (active && list.isNotEmpty()) connect()
     }
+  }
+
+  // MARK: - Channel list
+
+  private fun loadChannels() {
+    val id = _currentProfileId.value
+    _scanned.value = if (id != null) settings.scan(id) else emptyList()
+    _hidden.value = if (id != null) settings.hiddenChannels(id) else emptySet()
+    _epgLastGrab.value = if (id != null) settings.epgLastGrab(id) else 0
+    _onAir.value = emptyMap()
+    rebuildEntries()
+  }
+
+  private fun rebuildEntries() {
+    val id = _currentProfileId.value
+    val all = _scanned.value.flatMap { ch -> ch.services.filter { it.isViewable }.map { ChannelEntry(ch, it) } }
+    val rank = (if (id != null) settings.channelOrder(id) else emptyList()).withIndex().associate { it.value to it.index }
+    _entries.value = all.withIndex()
+      .sortedWith(compareBy({ rank[it.value.id] ?: Int.MAX_VALUE }, { it.index }))
+      .map { it.value }
+    pushChannels()
+    refreshOnAir()
+  }
+
+  /** The native side needs the list for the guide grab (which channels, in which order). */
+  private fun pushChannels() {
+    val o = JSONObject()
+    o.put("scan", JSONArray(_scanned.value.map { it.json }))
+    o.put("visible", JSONArray(visibleEntries.map { it.id }))
+    NativeCore.setChannels(session, o.toString().toByteArray(Charsets.UTF_8))
+  }
+
+  fun setHidden(entry: ChannelEntry, hidden: Boolean) {
+    val id = _currentProfileId.value ?: return
+    _hidden.value = if (hidden) _hidden.value + entry.id else _hidden.value - entry.id
+    settings.setHiddenChannels(id, _hidden.value)
+    pushChannels()
+  }
+
+  /** Move an entry one place up or down among the entries of its tuning space. */
+  fun move(entry: ChannelEntry, delta: Int) {
+    val id = _currentProfileId.value ?: return
+    val list = _entries.value.toMutableList()
+    val same = list.withIndex().filter { it.value.channel.space == entry.channel.space }.map { it.index }
+    val pos = same.indexOfFirst { list[it].id == entry.id }
+    val target = pos + delta
+    if (pos < 0 || target !in same.indices) return
+    val a = same[pos]
+    val b = same[target]
+    list[a] = list[b].also { list[b] = list[a] }
+    _entries.value = list
+    settings.setChannelOrder(id, list.map { it.id })
+    pushChannels()
+  }
+
+  // MARK: - Channel scan
+
+  fun startScan(spaces: Set<Int>) {
+    if (spaces.isEmpty()) return
+    scanSpaces = spaces
+    NativeCore.startScan(session, spaces.toIntArray())
+  }
+
+  fun cancelScan() = NativeCore.cancelScan(session)
+
+  private fun scanFinished(profile: ServerProfile, scan: SessionState.Scan, state: SessionState) {
+    if (!scan.cancelled) {
+      val kept = _scanned.value.filter { it.space !in scanSpaces }
+      val result = (kept + scan.found).sortedWith(compareBy({ it.space }, { it.channel }))
+      _scanned.value = result
+      settings.setScan(profile.id, result)
+      autoHideSubChannels(profile, result)
+      rebuildEntries()
+    }
+    // Back to watching: the channel we were on, else the first one found.
+    if (state.connection == SessionState.Connection.CONNECTED) tuneToLastChannel(state)
+  }
+
+  /**
+   * Hide multi-programming sub-channels (same name as the main service on the same channel) the
+   * first time they are found. Entries seen before keep whatever the user chose.
+   */
+  private fun autoHideSubChannels(profile: ServerProfile, channels: List<ScannedChannel>) {
+    val known = settings.knownChannels(profile.id).toMutableSet()
+    val hidden = _hidden.value.toMutableSet()
+    for (ch in channels) {
+      val dups = ch.duplicateNameServiceIds
+      for (s in ch.services.filter { it.isViewable }) {
+        val e = ChannelEntry(ch, s)
+        if (e.id in known) continue
+        if (s.id in dups) hidden.add(e.id)
+        known.add(e.id)
+      }
+    }
+    _hidden.value = hidden
+    settings.setHiddenChannels(profile.id, hidden)
+    settings.setKnownChannels(profile.id, known)
+  }
+
+  fun clearScan() {
+    val id = _currentProfileId.value ?: return
+    settings.setScan(id, emptyList())
+    settings.setChannelOrder(id, emptyList())
+    settings.setHiddenChannels(id, emptySet())
+    settings.setKnownChannels(id, emptySet())
+    loadChannels()
+  }
+
+  // MARK: - Programme guide
+
+  fun startEpgGrab() = NativeCore.startEpgGrab(session)
+
+  fun cancelEpgGrab() {
+    grabCancelled = true
+    NativeCore.cancelEpgGrab(session)
+  }
+
+  fun clearEpg() {
+    val id = _currentProfileId.value ?: return
+    NativeCore.clearEpg(session)
+    settings.setEpgLastGrab(id, 0)
+    _epgLastGrab.value = 0
+    _onAir.value = emptyMap()
+  }
+
+  fun setEpgAutoGrab(on: Boolean) {
+    _epgAutoGrab.value = on
+    settings.epgAutoGrab = on
+    lastAutoCheck = 0
+    checkAutoGrab()
+  }
+
+  /**
+   * Automatic grabs while connected: when the last complete one is older than [autoGrabInterval];
+   * not again after an error or a cancel (until the next connection).
+   */
+  private fun checkAutoGrab() {
+    val s = _state.value
+    val now = System.currentTimeMillis()
+    if (!_epgAutoGrab.value || s.connection != SessionState.Connection.CONNECTED) return
+    if (s.scan?.running == true || s.grab?.running == true || visibleEntries.isEmpty()) return
+    if (s.grab?.error != null || grabCancelled) return
+    if (now - lastAutoCheck < 60_000) return
+    lastAutoCheck = now
+    if (now - _epgLastGrab.value > autoGrabInterval) startEpgGrab()
+  }
+
+  /** Events of each entry overlapping `from`…`to` (Unix seconds), off the main thread. */
+  suspend fun guide(entries: List<ChannelEntry>, from: Double, to: Double): List<List<GuideEvent>> =
+    withContext(Dispatchers.Default) {
+      query(entries, from, to, null) ?: entries.map { emptyList() }
+    }
+
+  /** One event with its extended items. */
+  suspend fun guideEvent(entry: ChannelEntry, event: GuideEvent): GuideEvent? = withContext(Dispatchers.Default) {
+    query(listOf(entry), event.start, event.end, event.id)?.firstOrNull()?.firstOrNull()
+  }
+
+  private fun query(entries: List<ChannelEntry>, from: Double, to: Double, eventId: Int?): List<List<GuideEvent>>? {
+    val q = JSONObject()
+    q.put("services", JSONArray(entries.map { e ->
+      JSONObject().apply {
+        e.channel.originalNetworkId?.let { put("onid", it) }
+        put("tsid", e.channel.transportStreamId)
+        put("sid", e.service.id)
+      }
+    }))
+    q.put("from", from)
+    q.put("to", to)
+    eventId?.let { q.put("eventID", it) }
+    val bytes = NativeCore.epgQuery(session, q.toString().toByteArray(Charsets.UTF_8)) ?: return null
+    val services = JSONObject(String(bytes, Charsets.UTF_8)).optJSONArray("services") ?: return null
+    return (0 until services.length()).map { i ->
+      val list = services.getJSONArray(i)
+      (0 until list.length()).map { GuideEvent.parse(list.getJSONObject(it)) }
+    }
+  }
+
+  private fun refreshOnAir() {
+    val entries = _entries.value
+    if (entries.isEmpty()) {
+      _onAir.value = emptyMap()
+      return
+    }
+    viewModelScope.launch {
+      val now = System.currentTimeMillis() / 1000.0
+      val events = guide(entries, now, now + 1)
+      if (entries != _entries.value) return@launch
+      _onAir.value = entries.zip(events).mapNotNull { (e, list) -> list.firstOrNull()?.let { e.id to it } }.toMap()
+    }
+  }
+
+  companion object {
+    const val autoGrabInterval = 6 * 3600 * 1000L
   }
 }

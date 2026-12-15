@@ -8,7 +8,8 @@
 // ---- Implemented in Swift (BonViewJNI, @_cdecl). Strings are UTF-8; returned buffers are
 // malloc'ed and freed by the caller with free().
 
-int64_t bv_session_create(void);
+/// `storage`: the app's files directory (UTF-8), where the programme guide is saved.
+int64_t bv_session_create(const char *storage, size_t length);
 void bv_session_destroy(int64_t session);
 /// Connects (asynchronously) with a JSON server description (see Session.swift).
 void bv_session_connect(int64_t session, const char *json, size_t length);
@@ -20,6 +21,19 @@ void bv_session_select_audio(int64_t session, int32_t index);
 void bv_session_set_volume(int64_t session, float volume, bool muted);
 /// The session state as JSON if its version is newer than `since_version`, else NULL.
 char *bv_session_state(int64_t session, int64_t since_version, size_t *length);
+
+/// Channel scan of the given tuning spaces; progress and result in the state's `scan`.
+void bv_session_start_scan(int64_t session, const int32_t *spaces, size_t count);
+void bv_session_cancel_scan(int64_t session);
+/// The saved scan and the channel list: {"scan": [ScannedChannel], "visible": ["space-ch-sid", ...]}.
+void bv_session_set_channels(int64_t session, const char *json, size_t length);
+/// Programme guide grab on a second connection; progress in the state's `grab`.
+void bv_session_start_epg_grab(int64_t session);
+void bv_session_cancel_epg_grab(int64_t session);
+void bv_session_clear_epg(int64_t session);
+void bv_session_save_epg(int64_t session);
+/// Guide lookup (see Guide.swift for the request and reply); the reply is malloc'd JSON.
+char *bv_session_epg_query(int64_t session, const char *json, size_t length, size_t *out_length);
 /// GL thread: the GL context is new (or was lost); objects are created again on the next draw.
 void bv_session_gl_reset(int64_t session);
 /// GL thread: draws the picture due now into a `width` × `height` surface.

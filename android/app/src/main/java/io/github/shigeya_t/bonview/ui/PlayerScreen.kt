@@ -15,12 +15,14 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.VolumeOff
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
+import androidx.compose.material.icons.filled.DateRange
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -29,6 +31,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
@@ -48,6 +51,8 @@ import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
+import io.github.shigeya_t.bonview.ChannelEntry
+import io.github.shigeya_t.bonview.GuideEvent
 import io.github.shigeya_t.bonview.PlayerModel
 import io.github.shigeya_t.bonview.SessionState
 import io.github.shigeya_t.bonview.SessionState.Connection
@@ -58,7 +63,14 @@ import java.util.TimeZone
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun PlayerScreen(model: PlayerModel, onSettings: () -> Unit, onAddServer: () -> Unit, onRequestLocalNetwork: () -> Unit) {
+fun PlayerScreen(
+  model: PlayerModel,
+  onSettings: () -> Unit,
+  onAddServer: () -> Unit,
+  onRequestLocalNetwork: () -> Unit,
+  onGuide: () -> Unit,
+  onScan: () -> Unit,
+) {
   val state by model.state.collectAsState()
   val localNetwork by model.localNetworkAllowed.collectAsState()
   val profiles by model.profiles.collectAsState()
@@ -90,6 +102,7 @@ fun PlayerScreen(model: PlayerModel, onSettings: () -> Unit, onAddServer: () -> 
               contentDescription = if (muted) "消音を解除" else "消音",
             )
           }
+          IconButton(onClick = onGuide) { Icon(Icons.Filled.DateRange, contentDescription = "番組表") }
           IconButton(onClick = onSettings) { Icon(Icons.Filled.Settings, contentDescription = "設定") }
         },
       )
@@ -114,7 +127,7 @@ fun PlayerScreen(model: PlayerModel, onSettings: () -> Unit, onAddServer: () -> 
       ProgramInfo(state)
       ServiceChips(state, model)
       HorizontalDivider()
-      ChannelList(state, model, Modifier.weight(1f))
+      ChannelList(state, model, onScan, Modifier.weight(1f))
     }
   }
 }
@@ -217,19 +230,48 @@ private fun ServiceChips(state: SessionState, model: PlayerModel) {
   }
 }
 
-/** The server's tuning spaces and channels (channel scan comes later). */
+/** The scanned channel list, or before a scan the BonDriver's tuning spaces and channels. */
 @Composable
-private fun ChannelList(state: SessionState, model: PlayerModel, modifier: Modifier) {
+private fun ChannelList(state: SessionState, model: PlayerModel, onScan: () -> Unit, modifier: Modifier) {
+  val entries by model.entries.collectAsState()
+  val hidden by model.hidden.collectAsState()
+  val onAir by model.onAir.collectAsState()
+  val visible = entries.filter { it.id !in hidden }
   LazyColumn(modifier.fillMaxWidth()) {
+    if (visible.isNotEmpty()) {
+      var lastSpace: String? = null
+      for (e in visible) {
+        if (e.channel.spaceName != lastSpace) {
+          lastSpace = e.channel.spaceName
+          item(key = "space-${e.channel.space}") { SpaceHeader(e.channel.spaceName) }
+        }
+        item(key = e.id) {
+          val selected = e.channel.space == state.current?.space && e.channel.channel == state.current.index &&
+            e.service.id == state.selectedService
+          EntryRow(e, onAir[e.id], selected) { model.tune(e) }
+        }
+      }
+      return@LazyColumn
+    }
+    if (state.connection == Connection.CONNECTED) {
+      item(key = "scan-hint") {
+        Row(
+          Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+          Text(
+            "チャンネルスキャンを行うと、放送局名とチャンネル番号の一覧になります。",
+            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.weight(1f),
+          )
+          OutlinedButton(onClick = onScan) { Text("スキャン") }
+        }
+      }
+    }
     for (space in state.spaces) {
       if (space.channels.isEmpty()) continue
-      item(key = "space-${space.index}") {
-        Text(
-          space.name,
-          style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary,
-          modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 4.dp),
-        )
-      }
+      item(key = "space-${space.index}") { SpaceHeader(space.name) }
       items(space.channels, key = { "ch-${it.space}-${it.index}" }) { ch ->
         val selected = ch.space == state.current?.space && ch.index == state.current.index
         Text(
@@ -237,6 +279,44 @@ private fun ChannelList(state: SessionState, model: PlayerModel, modifier: Modif
           fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
           color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
           modifier = Modifier.fillMaxWidth().clickable { model.tune(ch) }.padding(horizontal = 16.dp, vertical = 12.dp),
+        )
+      }
+    }
+  }
+}
+
+@Composable
+private fun SpaceHeader(name: String) {
+  Text(
+    name,
+    style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary,
+    modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 4.dp),
+  )
+}
+
+/** Number, station and the programme on air. */
+@Composable
+private fun EntryRow(e: ChannelEntry, program: GuideEvent?, selected: Boolean, onClick: () -> Unit) {
+  val color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
+  Row(
+    Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 8.dp),
+    verticalAlignment = Alignment.CenterVertically,
+  ) {
+    Text(
+      e.numberText ?: "",
+      style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant,
+      modifier = Modifier.width(44.dp),
+    )
+    Column(Modifier.weight(1f)) {
+      Text(
+        e.service.displayName, color = color, fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
+        maxLines = 1, overflow = TextOverflow.Ellipsis,
+      )
+      if (program != null) {
+        Text(
+          program.title,
+          style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+          maxLines = 1, overflow = TextOverflow.Ellipsis,
         )
       }
     }

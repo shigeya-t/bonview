@@ -31,6 +31,7 @@ data class ServerProfile(
     val o = JSONObject()
     when (kind) {
       Kind.PROXY -> {
+        o.put("id", id)
         o.put("kind", "proxy")
         o.put("proxy", JSONObject().apply {
           put("address", address.trim())
@@ -41,6 +42,7 @@ data class ServerProfile(
         })
       }
       Kind.TUNNEL -> {
+        o.put("id", id)
         o.put("kind", "tunnel")
         o.put("tunnel", JSONObject().apply {
           put("address", address.trim())
@@ -112,8 +114,55 @@ class Settings(context: Context) {
   }
 
   fun removeData(profileId: String) {
-    prefs.edit().remove("lastChannel.$profileId").apply()
+    prefs.edit().apply {
+      for (key in listOf("lastChannel", "scan", "channelOrder", "hiddenChannels", "knownChannels", "epgLastGrab")) {
+        remove("$key.$profileId")
+      }
+    }.apply()
   }
+
+  // Channel scan and the channel list (keys as in the Apple apps).
+
+  fun scan(profileId: String): List<ScannedChannel> = ScannedChannel.parseList(prefs.getString("scan.$profileId", null))
+
+  fun setScan(profileId: String, channels: List<ScannedChannel>) {
+    prefs.edit().putString("scan.$profileId", ScannedChannel.toJson(channels)).apply()
+  }
+
+  /** Entry IDs in the user's order. */
+  fun channelOrder(profileId: String): List<String> = stringList("channelOrder.$profileId")
+  fun setChannelOrder(profileId: String, ids: List<String>) = setStringList("channelOrder.$profileId", ids)
+
+  fun hiddenChannels(profileId: String): Set<String> = stringList("hiddenChannels.$profileId").toSet()
+  fun setHiddenChannels(profileId: String, ids: Set<String>) = setStringList("hiddenChannels.$profileId", ids.sorted())
+
+  /** Entries seen before: sub-channels are hidden automatically only the first time. */
+  fun knownChannels(profileId: String): Set<String> = stringList("knownChannels.$profileId").toSet()
+  fun setKnownChannels(profileId: String, ids: Set<String>) = setStringList("knownChannels.$profileId", ids.sorted())
+
+  private fun stringList(key: String): List<String> = runCatching {
+    val a = JSONArray(prefs.getString(key, "[]"))
+    (0 until a.length()).map { a.getString(it) }
+  }.getOrDefault(emptyList())
+
+  private fun setStringList(key: String, list: List<String>) {
+    prefs.edit().putString(key, JSONArray(list).toString()).apply()
+  }
+
+  // Programme guide.
+
+  /** Unix milliseconds of the last complete grab, or 0. */
+  fun epgLastGrab(profileId: String): Long = prefs.getLong("epgLastGrab.$profileId", 0)
+
+  fun setEpgLastGrab(profileId: String, millis: Long) {
+    prefs.edit().putLong("epgLastGrab.$profileId", millis).apply()
+  }
+
+  var epgAutoGrab: Boolean
+    get() = prefs.getBoolean("epgAutoGrab", false)
+    set(value) {
+      prefs.edit().putBoolean("epgAutoGrab", value).apply()
+    }
 
   var volume: Float
     get() = prefs.getFloat("volume", 1f)

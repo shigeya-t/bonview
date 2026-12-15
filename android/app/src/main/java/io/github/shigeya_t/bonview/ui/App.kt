@@ -17,6 +17,9 @@ private sealed interface Screen {
   data object Player : Screen
   data object Settings : Screen
   data class EditServer(val profile: ServerProfile, val isNew: Boolean) : Screen
+  data object Scan : Screen
+  data object EditChannels : Screen
+  data object Guide : Screen
 }
 
 @Composable
@@ -29,6 +32,8 @@ fun App(model: PlayerModel, onRequestLocalNetwork: () -> Unit) {
         onSettings = { screen = Screen.Settings },
         onAddServer = { screen = Screen.EditServer(ServerProfile(), isNew = true) },
         onRequestLocalNetwork = onRequestLocalNetwork,
+        onGuide = { screen = Screen.Guide },
+        onScan = { screen = Screen.Scan },
       )
       Screen.Settings -> {
         BackHandler { screen = Screen.Player }
@@ -37,7 +42,25 @@ fun App(model: PlayerModel, onRequestLocalNetwork: () -> Unit) {
           onBack = { screen = Screen.Player },
           onEdit = { screen = Screen.EditServer(it, isNew = false) },
           onAdd = { screen = Screen.EditServer(ServerProfile(), isNew = true) },
+          onScan = { screen = Screen.Scan },
+          onEditChannels = { screen = Screen.EditChannels },
         )
+      }
+      Screen.Scan -> {
+        val back = {
+          if (model.state.value.scan?.running == true) model.cancelScan()
+          screen = Screen.Player
+        }
+        BackHandler { back() }
+        ScanScreen(model, onBack = back)
+      }
+      Screen.EditChannels -> {
+        BackHandler { screen = Screen.Settings }
+        ChannelEditScreen(model, onBack = { screen = Screen.Settings })
+      }
+      Screen.Guide -> {
+        BackHandler { screen = Screen.Player }
+        GuideScreen(model, onBack = { screen = Screen.Player }, onWatch = { screen = Screen.Player })
       }
       is Screen.EditServer -> {
         val back = { screen = if (model.profiles.value.isEmpty()) Screen.Player else Screen.Settings }

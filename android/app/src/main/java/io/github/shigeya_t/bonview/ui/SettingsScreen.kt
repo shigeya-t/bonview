@@ -44,8 +44,17 @@ import io.github.shigeya_t.bonview.SessionState
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun SettingsScreen(model: PlayerModel, onBack: () -> Unit, onEdit: (ServerProfile) -> Unit, onAdd: () -> Unit) {
+fun SettingsScreen(
+  model: PlayerModel,
+  onBack: () -> Unit,
+  onEdit: (ServerProfile) -> Unit,
+  onAdd: () -> Unit,
+  onScan: () -> Unit,
+  onEditChannels: () -> Unit,
+) {
   val profiles by model.profiles.collectAsState()
+  val scanned by model.scanned.collectAsState()
+  val autoGrab by model.epgAutoGrab.collectAsState()
   val currentId by model.currentProfileId.collectAsState()
   val state by model.state.collectAsState()
   Scaffold(
@@ -84,6 +93,35 @@ fun SettingsScreen(model: PlayerModel, onBack: () -> Unit, onEdit: (ServerProfil
         Icon(Icons.Filled.Add, contentDescription = null)
         Text("サーバーを追加")
       }
+      if (profiles.isNotEmpty()) {
+        HorizontalDivider()
+        SectionHeader("チャンネル")
+        val connected = state.connection == SessionState.Connection.CONNECTED
+        SettingsRow(
+          "チャンネルスキャン",
+          if (scanned.isEmpty()) "未スキャン" else "${scanned.size} 物理チャンネル",
+          enabled = connected,
+          onClick = onScan,
+        )
+        SettingsRow("チャンネルの並べ替えと表示", null, enabled = scanned.isNotEmpty(), onClick = onEditChannels)
+        HorizontalDivider()
+        SectionHeader("番組表")
+        Row(
+          Modifier.fillMaxWidth().clickable { model.setEpgAutoGrab(!autoGrab) }.padding(horizontal = 16.dp, vertical = 8.dp),
+          verticalAlignment = Alignment.CenterVertically,
+        ) {
+          Column(Modifier.weight(1f)) {
+            Text("自動取得")
+            Text(
+              "接続中、6時間ごとに別の接続で全局の番組表を取得します（空きチューナーが必要です）",
+              style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+          }
+          Switch(checked = autoGrab, onCheckedChange = model::setEpgAutoGrab)
+        }
+        GuideGrabStatus(model, Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
+        SettingsRow("番組表を消去", null, enabled = true, onClick = model::clearEpg)
+      }
       HorizontalDivider()
       SectionHeader("情報")
       Text(
@@ -96,7 +134,20 @@ fun SettingsScreen(model: PlayerModel, onBack: () -> Unit, onEdit: (ServerProfil
 }
 
 @Composable
-private fun SectionHeader(text: String) {
+private fun SettingsRow(title: String, detail: String?, enabled: Boolean, onClick: () -> Unit) {
+  val alpha = if (enabled) 1f else 0.4f
+  Column(
+    Modifier.fillMaxWidth().clickable(enabled = enabled, onClick = onClick).padding(horizontal = 16.dp, vertical = 12.dp),
+  ) {
+    Text(title, color = MaterialTheme.colorScheme.onSurface.copy(alpha = alpha))
+    if (detail != null) {
+      Text(detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = alpha))
+    }
+  }
+}
+
+@Composable
+internal fun SectionHeader(text: String) {
   Text(
     text, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary,
     modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 4.dp),
