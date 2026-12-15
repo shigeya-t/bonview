@@ -1,0 +1,29 @@
+package io.github.shigeya_t.bonview
+
+/**
+ * The native library (libBonViewJNI.so, android/native): the Swift core shared with the Apple apps.
+ * The methods are registered by name in JNI_OnLoad (CBonViewJNI/jni.c). Text crosses as UTF-8 bytes.
+ */
+object NativeCore {
+  init {
+    System.loadLibrary("BonViewJNI")
+  }
+
+  @JvmStatic external fun create(): Long
+  @JvmStatic external fun destroy(session: Long)
+  /** Connects asynchronously; see [ServerProfile.toNativeJson]. */
+  @JvmStatic external fun connect(session: Long, json: ByteArray)
+  @JvmStatic external fun disconnect(session: Long)
+  /** `service` < 0: the last one watched there, or the first. */
+  @JvmStatic external fun tune(session: Long, space: Int, channel: Int, service: Int)
+  @JvmStatic external fun selectService(session: Long, service: Int)
+  @JvmStatic external fun selectAudio(session: Long, index: Int)
+  @JvmStatic external fun setVolume(session: Long, volume: Float, muted: Boolean)
+  /** The state as JSON if newer than `sinceVersion`, else null. */
+  @JvmStatic external fun state(session: Long, sinceVersion: Long): ByteArray?
+  /** GL thread: the GL context is new. */
+  @JvmStatic external fun glReset(session: Long)
+  /** GL thread: draws the picture due now. */
+  @JvmStatic external fun glDraw(session: Long, width: Int, height: Int)
+  @JvmStatic external fun ffmpegVersion(): String
+}

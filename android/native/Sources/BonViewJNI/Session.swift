@@ -1,0 +1,297 @@
+#if os(Android)
+import BonDriver
+import CBonViewJNI
+import CoreSupport
+import Dispatch
+import FoundationEssentials
+import PlaybackCore
+import TSCore
+
+/// What the app sends to connect: the kind of server and its settings, as in the Apple apps'
+/// `ServerProfile`. `proxy` and `tunnel` decode with the same defaults as there.
+struct ServerDescription: Decodable {
+    enum Kind: String, Decodable { case proxy, tunnel }
+    var kind: Kind
+    var proxy: ProxyConfig?
+    var tunnel: TunnelConfig?
+}
+
+/// What the app shows, polled as JSON (`version` grows with every change).
+struct SessionState: Encodable {
+    struct Space: Encodable {
+        var index: UInt32
+        var name: String
+        var channels: [Channel]
+    }
+    struct Channel: Encodable {
+        var space: UInt32
+        var index: UInt32
+        var name: String
+    }
+    struct Service: Encodable {
+        var id: UInt16
+        var name: String
+        var hasVideo: Bool
+        var isOneSeg: Bool
+    }
+    struct Event: Encodable {
+        var title: String
+        var text: String
+        /// Unix seconds.
+        var start: Double?
+        var duration: Double?
+    }
+    struct Status: Encodable {
+        var bitrateMbps = 0.0
+        var errorPackets = 0
+        var continuityErrors = 0
+        var scrambled = false
+        var bufferedSeconds = 0.0
+        var videoCodec = ""
+        var audioCodec = ""
+        var dualMono = false
+    }
+
+    var version: Int64 = 0
+    /// idle, connecting, connected, failed
+    var connection = "idle"
+    var error: String?
+    var tunerName = ""
+    var spaces: [Space] = []
+    var current: Channel?
+    var tuning = false
+    var locked = false
+    var services: [Service] = []
+    var selectedService: UInt16?
+    var audioCount = 0
+    var present: Event?
+    var following: Event?
+    var status = Status()
+    var videoWidth = 0
+    var videoHeight = 0
+}
+
+/// One app's connection to a server and its player. The app talks to it through the C functions
+/// in Exports.swift: BonDriver calls run on `driverQueue`, the player's callbacks on `stateQueue`,
+/// drawing on the GL thread.
+final class Session: @unchecked Sendable {
+    let player = AndroidPlayer(callbackQueue: DispatchQueue(label: "bonview.session.state"))
+    private let driverQueue = DispatchQueue(label: "bonview.session.driver")
+    private let lock = Lock()
+    private var state = SessionState()
+    private var driver: BonDriver?
+    /// Bumped by connect / disconnect: work for an older connection is dropped.
+    private var generation = 0
+    private var latestTune = 0
+    /// Last service watched per channel ("space-channel"), for this session's life.
+    private var lastServices: [String: UInt16] = [:]
+
+    init() {
+        player.onServicesChanged = { [weak self] services in
+            self?.update { s in
+                s.services = services.map { .init(id: $0.serviceID, name: $0.displayName, hasVideo: $0.hasVideo, isOneSeg: $0.isOneSeg) }
+            }
+        }
+        player.onSelectionChanged = { [weak self] sel in
+            self?.update { s in
+                s.selectedService = sel?.serviceID
+                s.audioCount = sel?.audioStreams.count ?? 0
+                if let sel, let ch = s.current { self?.lastServices["\(ch.space)-\(ch.index)"] = sel.serviceID }
+            }
+        }
+        player.onEventChanged = { [weak self] present, following in
+            self?.update { s in
+                s.present = present.map(Self.event)
+                s.following = following.map(Self.event)
+            }
+        }
+        player.onStatus = { [weak self] st in
+            self?.update { s in
+                s.status = .init(bitrateMbps: st.bitrateMbps, errorPackets: st.errorPackets, continuityErrors: st.continuityErrors,
+                                 scrambled: st.isScrambled, bufferedSeconds: st.bufferedSeconds, videoCodec: st.videoCodec,
+                                 audioCodec: st.audioCodec, dualMono: st.isDualMono)
+            }
+        }
+        player.onVideoSizeChanged = { [weak self] size in
+            self?.update { s in
+                s.videoWidth = size.width
+                s.videoHeight = size.height
+            }
+        }
+    }
+
+    private static func event(_ e: EventInfo) -> SessionState.Event {
+        .init(title: e.title, text: e.text, start: e.start?.timeIntervalSince1970, duration: e.duration)
+    }
+
+    private func update(_ body: (inout SessionState) -> Void) {
+        lock.withLock {
+            body(&state)
+            state.version += 1
+        }
+    }
+
+    func stateJSON(since version: Int64) -> [UInt8]? {
+        let s = lock.withLock { state.version > version ? state : nil }
+        guard let s else { return nil }
+        return (try? JSONEncoder().encode(s)).map { Array($0) }
+    }
+
+    // MARK: - Connection
+
+    func connect(_ json: [UInt8]) {
+        let description: ServerDescription
+        do {
+            description = try JSONDecoder().decode(ServerDescription.self, from: Data(json))
+        } catch {
+            update { $0.connection = "failed"; $0.error = "サーバーの設定を読めません: \(error)" }
+            return
+        }
+        disconnect()
+        let gen = lock.withLock { generation }
+        update { $0.connection = "connecting"; $0.error = nil }
+        let player = self.player
+        driverQueue.async { [weak self] in
+            do {
+                let d: BonDriver
+                switch description.kind {
+                case .proxy: d = try ProxyClient.connect(config: description.proxy ?? ProxyConfig())
+                case .tunnel: d = try TunnelClient.connect(config: description.tunnel ?? TunnelConfig())
+                }
+                d.tsHandler = { player.feed($0) }
+                d.errorHandler = { [weak self] err in self?.failed(err.description, generation: gen) }
+                try d.openTuner()
+                let spaces = d.enumerateChannels()
+                guard let self, self.lock.withLock({ self.generation == gen }) else {
+                    d.release()
+                    return
+                }
+                self.lock.withLock { self.driver = d }
+                self.update { s in
+                    s.connection = "connected"
+                    s.tunerName = d.tunerName
+                    s.spaces = spaces.map { sp in
+                        .init(index: sp.index, name: sp.name, channels: sp.channels.map { .init(space: $0.space, index: $0.index, name: $0.name) })
+                    }
+                }
+            } catch {
+                self?.failed(String(describing: error), generation: gen)
+            }
+        }
+    }
+
+    private func failed(_ message: String, generation gen: Int) {
+        guard lock.withLock({ generation == gen }) else { return }
+        disconnect()
+        update { $0.connection = "failed"; $0.error = message }
+    }
+
+    func disconnect() {
+        let d = lock.withLock { () -> BonDriver? in
+            generation += 1
+            defer { driver = nil }
+            return driver
+        }
+        if let d { driverQueue.async { d.release() } }
+        player.stop()
+        update { s in
+            let error = s.error, failed = s.connection == "failed"
+            s = SessionState(version: s.version)
+            if failed { s.connection = "failed"; s.error = error }
+        }
+    }
+
+    // MARK: - Tuning
+
+    func tune(space: UInt32, channel: UInt32, service: UInt16?) {
+        let (d, gen, tuneID, current) = lock.withLock { () -> (BonDriver?, Int, Int, SessionState.Channel?) in
+            latestTune += 1
+            return (driver, generation, latestTune, state.current)
+        }
+        guard let d else { return }
+        if let service, current?.space == space, current?.index == channel, !lock.withLock({ state.tuning || state.locked }) {
+            selectService(service) // same physical channel
+            return
+        }
+        let name = lock.withLock { state.spaces.first { $0.index == space }?.channels.first { $0.index == channel }?.name } ?? ""
+        let preferred = service ?? lock.withLock { lastServices["\(space)-\(channel)"] }
+        update { s in
+            s.current = .init(space: space, index: channel, name: name)
+            s.tuning = true
+            s.locked = false
+            s.services = []
+            s.selectedService = nil
+            s.present = nil
+            s.following = nil
+        }
+        let player = self.player
+        driverQueue.async { [weak self] in
+            guard let self, self.lock.withLock({ self.latestTune == tuneID && self.generation == gen }) else { return }
+            let result = Result { try d.setChannel(space: space, channel: channel) }
+            if case .success(.tuned) = result {
+                player.reset()
+                player.selectService(preferred)
+            }
+            guard self.lock.withLock({ self.latestTune == tuneID && self.generation == gen }) else { return }
+            switch result {
+            case .success(.tuned): self.update { $0.tuning = false }
+            case .success(.locked): self.update { $0.tuning = false; $0.locked = true }
+            case .failure(let e): self.failed(String(describing: e), generation: gen)
+            }
+        }
+    }
+
+    func selectService(_ id: UInt16) {
+        player.selectService(id)
+    }
+
+    func selectAudio(_ index: Int) {
+        player.selectAudio(index: index)
+    }
+
+    func setVolume(_ volume: Float, muted: Bool) {
+        player.presenter.volume = volume
+        player.presenter.isMuted = muted
+    }
+
+    // MARK: - Drawing (GL thread)
+
+    private var renderer: OpaquePointer?
+    private var uploaded = -1
+
+    func glReset() {
+        // The old context is gone with its objects: forget them without deleting.
+        renderer = nil
+        uploaded = -1
+    }
+
+    func glDraw(width: Int32, height: Int32) {
+        if renderer == nil { renderer = bvgl_create() }
+        // The picture reaches the screen about a refresh after it is drawn.
+        if let shown = player.presenter.pictureForDisplay(ahead: 1.0 / 60), shown.sequence != uploaded {
+            let f = shown.picture
+            if let y = f.plane(0), let u = f.plane(1), let v = f.plane(2) {
+                let matrix: Int32 = switch f.matrix {
+                case .bt601: Int32(BV_MATRIX_BT601)
+                case .bt709: Int32(BV_MATRIX_BT709)
+                case .bt2020: Int32(BV_MATRIX_BT2020)
+                }
+                bvgl_upload(renderer, y, Int32(f.stride(0)), u, Int32(f.stride(1)), v, Int32(f.stride(2)),
+                            Int32(f.width), Int32(f.height), Int32(f.displayWidth), matrix, f.isFullRange)
+            }
+            uploaded = shown.sequence
+        } else if player.presenter.currentFrame() == nil, uploaded != -1 {
+            // Cleared (disconnected): show black.
+            bvgl_destroy(renderer)
+            renderer = bvgl_create()
+            uploaded = -1
+        }
+        bvgl_draw(renderer, width, height)
+    }
+
+    deinit {
+        lock.withLock { generation += 1 }
+        if let d = driver { d.release() }
+    }
+}
+#endif

@@ -1,0 +1,123 @@
+package io.github.shigeya_t.bonview
+
+import android.content.Context
+import org.json.JSONArray
+import org.json.JSONObject
+import java.util.UUID
+
+/** A server: BonDriverProxy(Ex) (BdpPacket, port 1192) or BonDriverTunnel (port 1193). */
+data class ServerProfile(
+  val id: String = UUID.randomUUID().toString(),
+  val name: String = "",
+  val kind: Kind = Kind.PROXY,
+  val address: String = "",
+  val port: Int = kind.defaultPort,
+  /** Proxy: the BonDriver to load on the server (BonDriver_xxx.dll). Tunnel: the origin (PT-T, BonDriver_PT-T.dll …). */
+  val bonDriver: String = "",
+  /** Proxy only: channel lock priority (0 lets others move the tuner). */
+  val channelLock: Int = 0,
+  /** Proxy only: ask a HaijinW BonDriverProxyEx to descramble. */
+  val requestB25: Boolean = true,
+) {
+  enum class Kind(val label: String, val defaultPort: Int) {
+    PROXY("BonDriverProxy(Ex)", 1192),
+    TUNNEL("BonDriverTunnel", 1193),
+  }
+
+  val displayName: String get() = name.ifBlank { "$address:$port" }
+
+  /** What the native session expects (Session.swift `ServerDescription`). */
+  fun toNativeJson(): ByteArray {
+    val o = JSONObject()
+    when (kind) {
+      Kind.PROXY -> {
+        o.put("kind", "proxy")
+        o.put("proxy", JSONObject().apply {
+          put("address", address.trim())
+          put("port", port)
+          put("bonDriver", bonDriver.trim())
+          put("channelLock", channelLock)
+          put("requestB25", requestB25)
+        })
+      }
+      Kind.TUNNEL -> {
+        o.put("kind", "tunnel")
+        o.put("tunnel", JSONObject().apply {
+          put("address", address.trim())
+          put("port", port)
+          put("origin", bonDriver.trim())
+        })
+      }
+    }
+    return o.toString().toByteArray(Charsets.UTF_8)
+  }
+
+  fun toJson(): JSONObject = JSONObject().apply {
+    put("id", id)
+    put("name", name)
+    put("kind", kind.name)
+    put("address", address)
+    put("port", port)
+    put("bonDriver", bonDriver)
+    put("channelLock", channelLock)
+    put("requestB25", requestB25)
+  }
+
+  companion object {
+    fun fromJson(o: JSONObject): ServerProfile {
+      val kind = runCatching { Kind.valueOf(o.optString("kind")) }.getOrDefault(Kind.PROXY)
+      return ServerProfile(
+        id = o.optString("id").ifEmpty { UUID.randomUUID().toString() },
+        name = o.optString("name"),
+        kind = kind,
+        address = o.optString("address"),
+        port = o.optInt("port", kind.defaultPort),
+        bonDriver = o.optString("bonDriver"),
+        channelLock = o.optInt("channelLock", 0),
+        requestB25 = o.optBoolean("requestB25", true),
+      )
+    }
+  }
+}
+
+/** Saved settings (SharedPreferences). */
+class Settings(context: Context) {
+  private val prefs = context.getSharedPreferences("settings", Context.MODE_PRIVATE)
+
+  var profiles: List<ServerProfile>
+    get() = runCatching {
+      JSONArray(prefs.getString("profiles", "[]")).objects().map(ServerProfile::fromJson)
+    }.getOrDefault(emptyList())
+    set(value) {
+      prefs.edit().putString("profiles", JSONArray(value.map { it.toJson() }).toString()).apply()
+    }
+
+  var currentProfileId: String?
+    get() = prefs.getString("currentProfile", null)
+    set(value) {
+      prefs.edit().putString("currentProfile", value).apply()
+    }
+
+  /** Last channel per server: space, channel, service (or null). */
+  fun lastChannel(profileId: String): Triple<Int, Int, Int?>? {
+    val parts = prefs.getString("lastChannel.$profileId", null)?.split("-") ?: return null
+    if (parts.size < 2) return null
+    val space = parts[0].toIntOrNull() ?: return null
+    val ch = parts[1].toIntOrNull() ?: return null
+    return Triple(space, ch, parts.getOrNull(2)?.toIntOrNull())
+  }
+
+  fun setLastChannel(profileId: String, space: Int, channel: Int, service: Int?) {
+    prefs.edit().putString("lastChannel.$profileId", listOfNotNull(space, channel, service).joinToString("-")).apply()
+  }
+
+  fun removeData(profileId: String) {
+    prefs.edit().remove("lastChannel.$profileId").apply()
+  }
+
+  var volume: Float
+    get() = prefs.getFloat("volume", 1f)
+    set(value) {
+      prefs.edit().putFloat("volume", value).apply()
+    }
+}

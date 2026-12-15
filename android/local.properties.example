@@ -1,0 +1,7 @@
+# Copy to local.properties (not committed). Android Studio also writes sdk.dir here.
+# sdk.dir=/path/to/android-sdk
+# Release signing:
+# signing.storeFile=/path/to/bonview-upload.jks
+# signing.storePassword=…
+# signing.keyAlias=upload
+# signing.keyPassword=…
