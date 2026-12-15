@@ -3,7 +3,7 @@
 #   scripts/build_ffmpeg_ios.sh          → build/ffmpeg-ios/lib{avcodec,avutil,avfilter,swresample,swscale}.xcframework
 #   FORCE=1 scripts/build_ffmpeg_ios.sh  rebuild even if build/ffmpeg-ios exists
 #
-# Same version and component set as scripts/build_ffmpeg.sh (the macOS build), for iOS devices
+# Same version and component set as the macOS build (scripts/ffmpeg_common.sh), for iOS devices
 # (arm64) and the iOS Simulator (arm64). The libraries stay dynamic (one .framework each, embedded
 # in BonView.app/Frameworks) so they can be replaced, as the LGPL requires. Package.swift picks the
 # XCFrameworks up as binary targets for iOS when they exist.
@@ -14,28 +14,19 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-# Version and checksum come from the macOS script so the two never drift apart.
-FFMPEG_VERSION=$(sed -n 's/^FFMPEG_VERSION=//p' scripts/build_ffmpeg.sh)
-FFMPEG_SHA256=$(sed -n 's/^FFMPEG_SHA256=//p' scripts/build_ffmpeg.sh)
+# Version, source and component set are shared with the macOS and Android builds.
+source scripts/ffmpeg_common.sh
 MIN_IOS=17.0
 LIBS=(avutil swresample swscale avcodec avfilter)
 
-SRC_DIR=build/ffmpeg-src
 OUT="$PWD/build/ffmpeg-ios"
-TARBALL="$SRC_DIR/ffmpeg-$FFMPEG_VERSION.tar.xz"
 
 if [[ -f "$OUT/.version" && "$(<"$OUT/.version")" == "$FFMPEG_VERSION" && -z "${FORCE:-}" ]]; then
   echo "$OUT (FFmpeg $FFMPEG_VERSION for iOS, already built; FORCE=1 to rebuild)"
   exit 0
 fi
 
-mkdir -p "$SRC_DIR"
-if [[ ! -f "$TARBALL" ]]; then
-  echo "Downloading FFmpeg $FFMPEG_VERSION…"
-  curl -fL --progress-bar -o "$TARBALL.part" "https://ffmpeg.org/releases/ffmpeg-$FFMPEG_VERSION.tar.xz"
-  mv "$TARBALL.part" "$TARBALL"
-fi
-echo "$FFMPEG_SHA256  $TARBALL" | shasum -a 256 -c - >/dev/null || { echo "checksum mismatch: $TARBALL" >&2; exit 1; }
+ffmpeg_fetch_source
 
 rm -rf "$OUT"
 mkdir -p "$OUT"
@@ -59,16 +50,7 @@ build_slice() {
       --install-name-dir='@rpath' \
       --enable-cross-compile --target-os=darwin --arch=aarch64 \
       --cc="xcrun --sdk $sdk clang" \
-      --enable-shared --disable-static --enable-pic \
-      --disable-programs --disable-doc --disable-debug \
-      --disable-autodetect --disable-network \
-      --disable-avformat --disable-avdevice \
-      --disable-everything \
-      --enable-videotoolbox \
-      --enable-decoder=mpeg2video,h264,hevc,aac,aac_latm \
-      --enable-parser=mpegvideo,h264,hevc,aac,aac_latm \
-      --enable-hwaccel=h264_videotoolbox,hevc_videotoolbox \
-      --enable-filter=buffer,buffersink,bwdif,format,scale \
+      "${FFMPEG_CONFIGURE_OPTIONS[@]}" "${FFMPEG_VIDEOTOOLBOX_OPTIONS[@]}" --enable-pic \
       --extra-cflags="-target $triple" \
       --extra-ldflags="-target $triple" \
       >../configure.log || { tail -30 ../configure.log ffbuild/config.log >&2; exit 1; }

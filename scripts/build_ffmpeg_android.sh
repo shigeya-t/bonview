@@ -3,7 +3,7 @@
 #   scripts/build_ffmpeg_android.sh          → build/ffmpeg-android/<abi>/{include,lib/lib*.so}
 #   FORCE=1 scripts/build_ffmpeg_android.sh  rebuild even if build/ffmpeg-android exists
 #
-# Same version and component set as scripts/build_ffmpeg.sh (the macOS build), minus VideoToolbox,
+# Same version and component set as the macOS build (scripts/ffmpeg_common.sh), minus VideoToolbox,
 # for arm64-v8a (devices) and x86_64 (emulators on Intel hosts; arm64 emulators use arm64-v8a).
 # The libraries stay shared (lib*.so in the APK) so they can be replaced, as the LGPL requires. Their
 # SONAMEs are the plain lib*.so names: Android only loads libraries by the names they have in the APK.
@@ -14,15 +14,12 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-# Version and checksum come from the macOS script so the builds never drift apart.
-FFMPEG_VERSION=$(sed -n 's/^FFMPEG_VERSION=//p' scripts/build_ffmpeg.sh)
-FFMPEG_SHA256=$(sed -n 's/^FFMPEG_SHA256=//p' scripts/build_ffmpeg.sh)
+# Version, source and component set are shared with the macOS and iOS builds.
+source scripts/ffmpeg_common.sh
 ANDROID_API=${ANDROID_API:-28}
 ABIS=(${=ABIS:-arm64-v8a x86_64})
 
-SRC_DIR=build/ffmpeg-src
 OUT="$PWD/build/ffmpeg-android"
-TARBALL="$SRC_DIR/ffmpeg-$FFMPEG_VERSION.tar.xz"
 STAMP="$FFMPEG_VERSION api$ANDROID_API ${ABIS[*]}"
 
 if [[ -f "$OUT/.version" && "$(<"$OUT/.version")" == "$STAMP" && -z "${FORCE:-}" ]]; then
@@ -37,13 +34,7 @@ fi
 TOOLCHAIN=$(ls -d "$ANDROID_NDK_HOME"/toolchains/llvm/prebuilt/* | head -1)
 export PATH="$TOOLCHAIN/bin:$PATH"
 
-mkdir -p "$SRC_DIR"
-if [[ ! -f "$TARBALL" ]]; then
-  echo "Downloading FFmpeg $FFMPEG_VERSION…"
-  curl -fL --progress-bar -o "$TARBALL.part" "https://ffmpeg.org/releases/ffmpeg-$FFMPEG_VERSION.tar.xz"
-  mv "$TARBALL.part" "$TARBALL"
-fi
-echo "$FFMPEG_SHA256  $TARBALL" | shasum -a 256 -c - >/dev/null || { echo "checksum mismatch: $TARBALL" >&2; exit 1; }
+ffmpeg_fetch_source
 
 rm -rf "$OUT"
 mkdir -p "$OUT"
@@ -71,14 +62,7 @@ build_abi() {
       --enable-cross-compile --target-os=android --arch=$arch \
       --cc="$triple$ANDROID_API-clang" --cxx="$triple$ANDROID_API-clang++" \
       --nm=llvm-nm --ar=llvm-ar --ranlib=llvm-ranlib --strip=llvm-strip \
-      --enable-shared --disable-static --enable-pic \
-      --disable-programs --disable-doc --disable-debug \
-      --disable-autodetect --disable-network \
-      --disable-avformat --disable-avdevice \
-      --disable-everything \
-      --enable-decoder=mpeg2video,h264,hevc,aac,aac_latm \
-      --enable-parser=mpegvideo,h264,hevc,aac,aac_latm \
-      --enable-filter=buffer,buffersink,bwdif,format,scale \
+      "${FFMPEG_CONFIGURE_OPTIONS[@]}" --enable-pic \
       --extra-ldflags="-Wl,-z,max-page-size=16384" \
       "${extra[@]}" \
       >../configure.log || { tail -30 ../configure.log ffbuild/config.log >&2; exit 1; }

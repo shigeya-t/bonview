@@ -173,7 +173,8 @@ BonView $VERSION (commit $COMMIT) bundles FFmpeg $FFV as dynamic libraries in
 BonView.app/Contents/Frameworks, used under the GNU Lesser General Public License 2.1 or later.
 
 - Source: ffmpeg-$FFV.tar.xz in this release (unmodified; also at https://ffmpeg.org/releases/).
-- Build settings: scripts/build_ffmpeg.sh in the BonView source at this release's tag
+- Build settings: scripts/build_ffmpeg.sh and scripts/ffmpeg_common.sh in the BonView source at
+  this release's tag
   (https://github.com/shigeya-t/bonview).
 - The libraries may be replaced with your own build of the same major versions; re-sign the app
   afterwards (codesign --force --deep --sign - BonView.app); the app is then no longer notarized.
