@@ -22,6 +22,33 @@ import Testing
         #expect(cfg.requestB25 && cfg.bonDriver == "PT-T")
     }
 
+    @Test func iniValues() throws {
+        let v = INIValues.parse("""
+        [OPTION]
+        ; comment
+        # comment
+        ADDRESS = "192.168.0.10"
+        port='1192'
+        BonDriver=PT-T
+        ADDRESS=ignored
+        BROKEN
+        """)
+        #expect(v == ["ADDRESS": "192.168.0.10", "PORT": "1192", "BONDRIVER": "PT-T"])
+        #expect(try ProxyConfig.parse("ADDRESS='192.168.0.10'\nPORT=1\nBONDRIVER=b").address == "192.168.0.10")
+        #expect(try TunnelConfig.parse("ADDRESS=\"192.168.0.10\"\nORIGIN='PT-T'").address == "192.168.0.10")
+    }
+
+    @Test func tsRouterSwitchesTarget() {
+        let router = TSRouter()
+        router.feed(Data([1])) // no target yet: dropped
+        var a = 0, b = 0
+        router.set { a += $0.count }
+        router.feed(Data([1, 2]))
+        router.set { b += $0.count }
+        router.feed(Data([1, 2, 3]))
+        #expect(a == 2 && b == 3)
+    }
+
     @Test func wideStrings() {
         #expect(ProxyPacket.wideString(.enumChannelName, "地上D").wideStringValue == "地上D")
         #expect(ProxyPacket.wideString(.enumChannelName, nil).wideStringValue == nil)

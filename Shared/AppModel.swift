@@ -94,17 +94,7 @@ final class AppModel {
     }
 
     /// One entry of the scanned channel list (a viewable service on a physical channel).
-    struct ScannedEntry: Identifiable, Hashable {
-        var channel: ScannedChannel
-        var service: ScannedService
-        /// Stable across rescans: "<space>-<channel>-<service id>".
-        var id: String { "\(channel.id)-\(service.serviceID)" }
-        /// "081" etc., when known.
-        var numberText: String? { channel.threeDigitNumber(for: service).map { String(format: "%03d", $0) } }
-        var tuningChannel: TuningSpace.Channel {
-            TuningSpace.Channel(space: channel.space, index: channel.channel, name: channel.channelName)
-        }
-    }
+    typealias ScannedEntry = ChannelEntry
 
     /// User's channel-list order (entry IDs) and hidden entries, per profile.
     var channelOrder: [String] = []
@@ -113,8 +103,7 @@ final class AppModel {
     /// All viewable services found by the scan, in the user's order (new ones after known ones,
     /// in scan order).
     var scannedEntries: [ScannedEntry] {
-        let all = scannedChannels.flatMap { ch in ch.services.filter(\.isViewable).map { ScannedEntry(channel: ch, service: $0) } }
-        return ChannelListOrder.sorted(all, order: channelOrder, id: \.id)
+        ChannelEntry.entries(of: scannedChannels, order: channelOrder)
     }
 
     /// Entries shown in the channel list and used by ⌘↑ / ⌘↓.
@@ -848,18 +837,9 @@ final class AppModel {
     var signalText: String { String(format: "%.2f dB", signalLevel) }
 }
 
-/// Routes TS from the driver's receive thread to the player or the channel scanner.
-final class TSRouter: @unchecked Sendable {
-    private let lock = NSLock()
-    private var target: ((Data) -> Void)?
-
-    func set(_ target: @escaping (Data) -> Void) {
-        lock.lock(); self.target = target; lock.unlock()
-    }
-
-    func feed(_ data: Data) {
-        lock.lock(); let t = target; lock.unlock()
-        t?(data)
+extension ChannelEntry {
+    var tuningChannel: TuningSpace.Channel {
+        TuningSpace.Channel(space: channel.space, index: channel.channel, name: channel.channelName)
     }
 }
 
@@ -879,13 +859,5 @@ enum CaptionStyle: String, CaseIterable {
 }
 
 extension CaptionLanguage {
-    var displayName: String {
-        switch code {
-        case "jpn": return "日本語"
-        case "eng": return "英語"
-        case "kor": return "韓国語"
-        case "zho", "chi": return "中国語"
-        default: return code
-        }
-    }
+    var displayName: String { AudioComponent.languageName(code) }
 }

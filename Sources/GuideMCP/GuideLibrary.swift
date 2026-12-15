@@ -78,11 +78,12 @@ public final class GuideLibrary {
         public var service: ScannedService
         public var hidden: Bool
 
+        private var entry: ChannelEntry { ChannelEntry(channel: channel, service: service) }
         /// Same as the app's entry ID: "<space>-<channel>-<service id>".
-        public var id: String { "\(channel.id)-\(service.serviceID)" }
+        public var id: String { entry.id }
         public var name: String { service.displayName }
-        public var number: Int? { channel.threeDigitNumber(for: service) }
-        public var numberText: String? { number.map { String(format: "%03d", $0) } }
+        public var number: Int? { entry.number }
+        public var numberText: String? { entry.numberText }
 
         public var network: String {
             switch channel.originalNetworkID {
@@ -100,11 +101,8 @@ public final class GuideLibrary {
               let scanned = try? JSONDecoder().decode([ScannedChannel].self, from: data) else { return [] }
         let hidden = Set(defaults.stringArray(forKey: "hiddenChannels.\(server)") ?? [])
         let order = defaults.stringArray(forKey: "channelOrder.\(server)") ?? []
-        let all = scanned.flatMap { ch in
-            ch.services.filter(\.isViewable).map { Channel(channel: ch, service: $0, hidden: false) }
-        }
-        return ChannelListOrder.sorted(all, order: order, id: \.id)
-            .map { var c = $0; c.hidden = hidden.contains(c.id); return c }
+        return ChannelEntry.entries(of: scanned, order: order)
+            .map { Channel(channel: $0.channel, service: $0.service, hidden: hidden.contains($0.id)) }
             .filter { includeHidden || !$0.hidden }
     }
 

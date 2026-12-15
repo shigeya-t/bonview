@@ -19,16 +19,14 @@ public final class ProxyClient: BonDriver, @unchecked Sendable {
     public let config: ProxyConfig
     /// Called on the receiver thread. May be set while streaming (lock-protected).
     public var tsHandler: ((Data) -> Void)? {
-        get { handlerLock.lock(); defer { handlerLock.unlock() }; return _tsHandler }
-        set { handlerLock.lock(); _tsHandler = newValue; handlerLock.unlock() }
+        get { handlers.ts }
+        set { handlers.ts = newValue }
     }
     public var errorHandler: ((BonDriverError) -> Void)? {
-        get { handlerLock.lock(); defer { handlerLock.unlock() }; return _errorHandler }
-        set { handlerLock.lock(); _errorHandler = newValue; handlerLock.unlock() }
+        get { handlers.error }
+        set { handlers.error = newValue }
     }
-    private let handlerLock = Lock()
-    private var _tsHandler: ((Data) -> Void)?
-    private var _errorHandler: ((BonDriverError) -> Void)?
+    private let handlers = DriverHandlers()
     /// Request timeout. SetChannel can take a few seconds on real tuners.
     public var requestTimeout: TimeInterval = 15
 

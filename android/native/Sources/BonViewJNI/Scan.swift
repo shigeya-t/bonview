@@ -96,23 +96,8 @@ extension Session {
     /// each limited to its visible services (hidden sub-channels often carry no schedule).
     private func epgChannels() -> [ScannedChannel] {
         let (scan, visible) = lock.withLock { (scannedChannels, visibleEntries) }
-        var order: [String] = []
-        var byID: [String: ScannedChannel] = [:]
-        let channels = Dictionary(scan.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
-        for entry in visible {
-            // "<space>-<channel>-<sid>"
-            guard let dash = entry.lastIndex(of: "-"), let sid = UInt16(entry[entry.index(after: dash)...]),
-                  let ch = channels[String(entry[..<dash])],
-                  let service = ch.services.first(where: { $0.serviceID == sid && $0.isViewable }) else { continue }
-            if byID[ch.id] == nil {
-                order.append(ch.id)
-                var c = ch
-                c.services = []
-                byID[ch.id] = c
-            }
-            byID[ch.id]!.services.append(service)
-        }
-        return order.compactMap { byID[$0] }
+        let shown = Set(visible)
+        return ChannelEntry.channels(of: ChannelEntry.entries(of: scan, order: visible).filter { shown.contains($0.id) })
     }
 
     // MARK: - Programme guide grab
@@ -255,7 +240,7 @@ extension Session {
               let watching = lock.withLock({ scannedChannels.first { $0.space == cur.space && $0.channel == cur.index } })?.transportStreamID,
               watching != grabbing, passiveEPG.actualTransportStreamID == grabbing else { return }
         cancelEPGGrab()
-        update { $0.grab?.error = "視聴中のチューナーが使われたため番組表の取得を中止しました（空きチューナーが必要です）" }
+        update { $0.grab?.error = EPGGrabber.tunerTakenMessage }
         let service = s.selectedService
         update { $0.current = nil }
         tune(space: cur.space, channel: cur.index, service: service)

@@ -13,6 +13,10 @@ import TSCore
 ///
 /// `grab` blocks; run it off the main thread. Route the driver's TS into `feed(_:)`.
 public final class EPGGrabber: @unchecked Sendable {
+    /// Shown when the viewing connection's tuner was taken by the grab's connection (with one tuner,
+    /// or equal channel-lock priorities, the server may move it); the apps then cancel and retune.
+    public static let tunerTakenMessage = "視聴中のチューナーが使われたため番組表の取得を中止しました（空きチューナーが必要です）"
+
     public struct Options: Sendable {
         /// Maximum time spent on one channel.
         public var channelTimeout: Double = 180
@@ -90,11 +94,11 @@ public final class EPGGrabber: @unchecked Sendable {
             // Data queued before SetChannel returned may belong to the previous channel.
             collector.resetStream()
             // System uptime for the timeouts (the wall clock may be adjusted meanwhile).
-            let start = ProcessInfo.processInfo.systemUptime
+            let start = monotonicSeconds()
             var lastUpdate = start
             while !isCancelled {
                 WorkerThread.sleep(seconds: 0.2)
-                let now = ProcessInfo.processInfo.systemUptime
+                let now = monotonicSeconds()
                 let receivingLogos = collector.isAssemblingCarousel
                     && collector.lastCarouselSection.map { now - $0 < options.carouselStallTimeout } == true
                     && now - start < options.channelTimeout + options.carouselExtraTime

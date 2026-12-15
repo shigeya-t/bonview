@@ -76,7 +76,7 @@ public final class MediaPipeline<Presenter: MediaPresenter>: @unchecked Sendable
     private var unwrap = PTSUnwrapper()
     private var status = PlayerStatus()
     private var bytesWindow = 0
-    private var windowStart = Date()
+    private var windowStart = monotonicSeconds() // monotonic: a wall-clock change must not stall the status
     private var lastScrambledSelected = 0
     private var pendingBytes = 0
     private let pendingLock = Lock()
@@ -191,7 +191,7 @@ public final class MediaPipeline<Presenter: MediaPresenter>: @unchecked Sendable
         streamGeneration &+= 1
         status = PlayerStatus()
         bytesWindow = 0
-        windowStart = Date()
+        windowStart = monotonicSeconds()
         lastScrambledSelected = 0
     }
 
@@ -417,8 +417,8 @@ public final class MediaPipeline<Presenter: MediaPresenter>: @unchecked Sendable
     }
 
     private func tickStatus() {
-        let now = Date()
-        let dt = now.timeIntervalSince(windowStart)
+        let now = monotonicSeconds()
+        let dt = now - windowStart
         guard dt >= 1 else { return }
         let st = demuxer.stats
         status.bitrateMbps = Double(bytesWindow) * 8 / dt / 1_000_000

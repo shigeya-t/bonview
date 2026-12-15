@@ -33,11 +33,7 @@ struct ProgramGuideView: View {
     }()
 
     /// Start (04:00 JST) of the broadcast day containing `date`.
-    static func broadcastDay(_ date: Date) -> Date {
-        let cal = calendar
-        let shifted = date.addingTimeInterval(-4 * 3600)
-        return cal.startOfDay(for: shifted).addingTimeInterval(4 * 3600)
-    }
+    static func broadcastDay(_ date: Date) -> Date { AribTime.broadcastDayStart(for: date) }
 
     private var now: Date { model.programClock ?? Date() }
     private var dayStart: Date { Self.calendar.date(byAdding: .day, value: dayOffset, to: Self.broadcastDay(now))! }
@@ -263,7 +259,7 @@ private struct EventDetail: View {
                 HStack(spacing: 6) {
                     StationLogo(originalNetworkID: entry.channel.originalNetworkID, serviceID: entry.service.serviceID, height: 14)
                     Text(entry.service.displayName).font(.caption.weight(.semibold))
-                    if let g = GenreColor.name(event.genre) {
+                    if let g = ProgramGenre.name(event.genre) {
                         Text(g).font(.caption2)
                             .padding(.horizontal, 5).padding(.vertical, 1)
                             .background(GenreColor.color(event.genre).opacity(0.35), in: Capsule())
@@ -337,14 +333,7 @@ private struct GuideStatusBar: View {
 
 /// ARIB STD-B10 content_nibble_level_1.
 enum GenreColor {
-    static let names = ["ニュース/報道", "スポーツ", "情報/ワイドショー", "ドラマ", "音楽", "バラエティ", "映画", "アニメ/特撮",
-                        "ドキュメンタリー/教養", "劇場/公演", "趣味/教育", "福祉"]
     private static let hues: [Double] = [0.58, 0.33, 0.12, 0.95, 0.80, 0.08, 0.0, 0.88, 0.50, 0.70, 0.22, 0.45]
-
-    static func name(_ genre: UInt8?) -> String? {
-        guard let g = genre, Int(g) < names.count else { return nil }
-        return names[Int(g)]
-    }
 
     static func color(_ genre: UInt8?) -> Color {
         guard let g = genre, Int(g) < hues.count else { return Color.gray }

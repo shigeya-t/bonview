@@ -43,18 +43,7 @@ public struct TunnelConfig: Codable, Hashable, Sendable {
     /// Parse `BonDriver_hoge.ini`. `fileName` (e.g. "BonDriver_PT3-T.ini") supplies the origin
     /// when ORIGIN is absent, exactly like the DLL deriving it from its own name.
     public static func parse(_ text: String, fileName: String? = nil) throws -> TunnelConfig {
-        var values: [String: String] = [:]
-        for raw in text.split(whereSeparator: \.isNewline) {
-            let line = raw.trimmingWhitespace()
-            if line.isEmpty || line.hasPrefix(";") || line.hasPrefix("#") || line.hasPrefix("[") { continue }
-            guard let eq = line.firstIndex(of: "=") else { continue }
-            let key = line[..<eq].trimmingWhitespace().uppercased()
-            var value = line[line.index(after: eq)...].trimmingWhitespace()
-            if value.count >= 2, let q = value.first, q == "\"" || q == "'", value.last == q {
-                value = String(value.dropFirst().dropLast())
-            }
-            if values[key] == nil { values[key] = value }
-        }
+        let values = INIValues.parse(text)
         guard let address = values["ADDRESS"], !address.isEmpty else { throw ParseError.missing("ADDRESS") }
         var cfg = TunnelConfig(address: address)
         if let v = values["PORT"], let p = UInt16(v), p != 0 { cfg.port = p }

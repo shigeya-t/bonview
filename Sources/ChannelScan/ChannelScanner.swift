@@ -172,11 +172,11 @@ public final class ChannelScanner: @unchecked Sendable {
             // Data queued before SetChannel returned may belong to the previous channel.
             demuxLock.lock(); demux = TSDemuxer(); demuxLock.unlock()
 
-            let start = ProcessInfo.processInfo.systemUptime
+            let start = monotonicSeconds()
             var result: ScannedChannel?
             while !isCancelled {
                 WorkerThread.sleep(seconds: 0.05)
-                let elapsed = ProcessInfo.processInfo.systemUptime - start
+                let elapsed = monotonicSeconds() - start
                 demuxLock.lock()
                 var tsid = demux.transportStreamID
                 if tsid != nil, tsid == previousTSID, elapsed < 1 {

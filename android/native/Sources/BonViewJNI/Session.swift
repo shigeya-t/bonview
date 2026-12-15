@@ -26,20 +26,6 @@ struct ServerDescription: Decodable {
     }
 }
 
-/// Where the driver's TS goes: the player (and the passive guide collector) or a channel scan.
-/// The driver reads the handler on its receive thread, so it is set once and switched here.
-final class TSRouter: @unchecked Sendable {
-    private let lock = Lock()
-    private var target: (Data) -> Void = { _ in }
-
-    func set(_ target: @escaping (Data) -> Void) { lock.withLock { self.target = target } }
-
-    func feed(_ data: Data) {
-        let t = lock.withLock { target }
-        t(data)
-    }
-}
-
 /// What the app shows, polled as JSON (`version` grows with every change).
 struct SessionState: Encodable {
     struct Space: Encodable {
