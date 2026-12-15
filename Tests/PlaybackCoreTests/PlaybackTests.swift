@@ -50,7 +50,10 @@ import TSCore
                 if let p = presenter.pictureForDisplay(), p.sequence != lastSequence {
                     lastSequence = p.sequence
                     shown += 1
-                    lateness.append(clock - p.seconds)
+                    // Against the clock read after the choice: the presenter chose with its own
+                    // reading, which comes later than `clock` (the thread may be preempted in
+                    // between under load) and not later than this one.
+                    lateness.append((presenter.clockSeconds ?? clock) - p.seconds)
                 }
             }
             WorkerThread.sleep(seconds: 1.0 / 60)

@@ -9,8 +9,8 @@ import Foundation
 /// In-process BonDriverTunnel server reproducing BonDriverTunnel.cpp's behaviour:
 /// Crea/Conn handshake, session IDs, repeated-command reply cache and polled GTsS.
 final class MockTunnelServer: @unchecked Sendable {
-    let port: UInt16
-    private let listenFD: Int32
+    private let listener = MockListener()
+    var port: UInt16 { listener.port }
 
     var origin = "Mock-T"
     var tunerName = "Mock Tuner"
@@ -39,35 +39,19 @@ final class MockTunnelServer: @unchecked Sendable {
     private var remainingChunks = 0
     private var dropped = false
 
-    init() throws {
-        let fd = socket(AF_INET, SOCK_STREAM, 0)
-        var on: Int32 = 1
-        setsockopt(fd, SOL_SOCKET, SO_REUSEADDR, &on, socklen_t(MemoryLayout<Int32>.size))
-        var addr = sockaddr_in()
-        addr.sin_family = sa_family_t(AF_INET)
-        addr.sin_addr.s_addr = inet_addr("127.0.0.1")
-        _ = withUnsafePointer(to: &addr) { $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { bind(fd, $0, socklen_t(MemoryLayout<sockaddr_in>.size)) } }
-        listen(fd, 4)
-        var bound = sockaddr_in()
-        var len = socklen_t(MemoryLayout<sockaddr_in>.size)
-        _ = withUnsafeMutablePointer(to: &bound) { $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { getsockname(fd, $0, &len) } }
-        listenFD = fd
-        port = UInt16(bigEndian: bound.sin_port)
-    }
+    init() throws {}
 
     func start() {
         Thread { [self] in
             while true {
-                let fd = accept(listenFD, nil, nil)
-                guard fd >= 0 else { return }
+                guard let fd = listener.next() else { return }
                 if !serve(TCPSocket(fd: fd)) { return }
             }
         }.start()
     }
 
     func stop() {
-        Sys.shutdown(listenFD)
-        close(listenFD)
+        listener.stop()
     }
 
     private func dw(_ v: UInt32) -> Data { Data(v.leBytes) }
