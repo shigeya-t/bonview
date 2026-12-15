@@ -30,16 +30,35 @@ public struct EPGStore: Sendable, Equatable {
         if eit.isSchedule && !eit.isBasicSchedule {
             for ev in eit.events where !ev.extended.isEmpty { setExtended(ev.extended, eventID: ev.eventID, for: key) }
         } else {
-            for ev in eit.events { insert(ev, for: key) }
+            insert(eit.events, for: key)
         }
     }
 
     public mutating func insert(_ ev: EventInfo, for key: EPGServiceKey) {
-        guard let start = ev.start, let duration = ev.duration, duration > 0 else { return }
+        insert(CollectionOfOne(ev), for: key)
+    }
+
+    /// The time an event of a service takes: the overlap check runs over these instead of the events
+    /// themselves (copying an `EventInfo` retains its strings and arrays).
+    private struct Span {
+        var start: Date
+        var end: Date
+        var id: UInt16
+    }
+
+    /// Insert events of one service, in order: the same as inserting them one by one, but the list
+    /// is taken out of `services` once and the spans are built once.
+    private mutating func insert<S: Sequence>(_ events: S, for key: EPGServiceKey) where S.Element == EventInfo {
         // Take the list out while changing it: `var list = services[key]` would keep a second
         // reference and copy the whole dictionary on every insert.
         var list = services.removeValue(forKey: key) ?? [:]
         defer { if !list.isEmpty { services[key] = list } }
+        var spans: [Span]? = nil // built on the first event that changes something
+        for ev in events { insert(ev, into: &list, spans: &spans, for: key) }
+    }
+
+    private mutating func insert(_ ev: EventInfo, into list: inout [UInt16: EventInfo], spans: inout [Span]?, for key: EPGServiceKey) {
+        guard let start = ev.start, let duration = ev.duration, duration > 0 else { return }
         let old = list[ev.eventID]
         var e = ev
         if e.extended.isEmpty { e.extended = old?.extended ?? pendingExtended[key]?[ev.eventID] ?? [] }
@@ -49,10 +68,20 @@ public struct EPGStore: Sendable, Equatable {
         if pendingExtended[key]?.isEmpty == true { pendingExtended[key] = nil }
         if old == e { return }
         let end = start.addingTimeInterval(duration)
-        for (id, other) in list where id != e.eventID {
-            guard let s = other.start, let oe = other.end else { continue }
-            if s < end && start < oe { list[id] = nil }
+        var current = spans ?? list.compactMap { id, other in
+            guard let s = other.start, let oe = other.end else { return nil }
+            return Span(start: s, end: oe, id: id)
         }
+        spans = nil // keep `current` uniquely referenced, or every change would copy it
+        // Other events whose time overlaps go; this event's own old span is replaced.
+        current.removeAll { span in
+            if span.id == e.eventID { return true }
+            guard span.start < end && start < span.end else { return false }
+            list[span.id] = nil
+            return true
+        }
+        current.append(Span(start: start, end: end, id: e.eventID))
+        spans = current
         list[e.eventID] = e
     }
 
@@ -67,7 +96,7 @@ public struct EPGStore: Sendable, Equatable {
     /// Add everything from `other` (newer data wins).
     public mutating func merge(_ other: EPGStore) {
         for (key, list) in other.services {
-            for ev in list.values.sorted(by: { ($0.start ?? .distantPast) < ($1.start ?? .distantPast) }) { insert(ev, for: key) }
+            insert(list.values.sorted(by: { ($0.start ?? .distantPast) < ($1.start ?? .distantPast) }), for: key)
         }
         for (key, list) in other.pendingExtended {
             for (id, items) in list { setExtended(items, eventID: id, for: key) }
@@ -89,9 +118,7 @@ public struct EPGStore: Sendable, Equatable {
             }
             let (base, winner) = horizon(theirs) > horizon(ours) ? (ours, theirs) : (theirs, ours)
             services[key] = base
-            for ev in winner.values.sorted(by: { ($0.start ?? .distantPast) < ($1.start ?? .distantPast) }) {
-                insert(ev, for: key)
-            }
+            insert(winner.values.sorted(by: { ($0.start ?? .distantPast) < ($1.start ?? .distantPast) }), for: key)
         }
         for (key, list) in other.pendingExtended {
             for (id, items) in list where services[key]?[id] == nil && pendingExtended[key]?[id] == nil {

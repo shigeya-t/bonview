@@ -112,6 +112,51 @@ enum EITBuilder {
         #expect(store.isEmpty)
     }
 
+    @Test func batchInsertsMatchInsertingOneByOne() {
+        // Reference: the plain algorithm (an event removes every other event of its service whose
+        // time overlaps it), applied one event at a time.
+        var rng = SystemRandomNumberGenerator()
+        let keys = (0..<3).map { EPGServiceKey(originalNetworkID: 4, transportStreamID: 0x4010, serviceID: UInt16(100 + $0)) }
+        func randomEvents(_ count: Int, tag: String) -> [(EPGServiceKey, EventInfo)] {
+            (0..<count).map { i in
+                let key = keys.randomElement(using: &rng)!
+                let ev = EventInfo(serviceID: key.serviceID, eventID: UInt16.random(in: 1...40, using: &rng),
+                                   start: Self.base.addingTimeInterval(Double(Int.random(in: 0..<96, using: &rng)) * 900),
+                                   duration: Double(Int.random(in: 1...8, using: &rng)) * 900, title: "\(tag)\(i)", text: "t", genre: 1)
+                return (key, ev)
+            }
+        }
+        func referenceInsert(_ ev: EventInfo, _ key: EPGServiceKey, into model: inout [EPGServiceKey: [UInt16: EventInfo]]) {
+            var list = model[key] ?? [:]
+            if list[ev.eventID] == ev { return }
+            let end = ev.start!.addingTimeInterval(ev.duration!)
+            for (id, other) in list where id != ev.eventID && other.start! < end && ev.start! < other.end! { list[id] = nil }
+            list[ev.eventID] = ev
+            model[key] = list
+        }
+        for _ in 0..<50 {
+            let first = randomEvents(150, tag: "a"), second = randomEvents(150, tag: "b")
+            var store = EPGStore(), incoming = EPGStore()
+            var model: [EPGServiceKey: [UInt16: EventInfo]] = [:], incomingModel = model
+            for (key, ev) in first {
+                store.insert(ev, for: key)
+                referenceInsert(ev, key, into: &model)
+            }
+            for (key, ev) in second {
+                incoming.insert(ev, for: key)
+                referenceInsert(ev, key, into: &incomingModel)
+            }
+            store.merge(incoming)
+            for (key, list) in incomingModel {
+                for ev in list.values.sorted(by: { $0.start! < $1.start! }) { referenceInsert(ev, key, into: &model) }
+            }
+            for key in keys {
+                let expected = (model[key] ?? [:]).values.sorted { $0.start! < $1.start! }
+                #expect(store.events(for: key, from: .distantPast, to: .distantFuture) == expected)
+            }
+        }
+    }
+
     @Test func sharedCopyWinsOnlyWhereItIsNewer() {
         let a = EPGServiceKey(originalNetworkID: 2, transportStreamID: 1, serviceID: 1024)
         let b = EPGServiceKey(originalNetworkID: 2, transportStreamID: 1, serviceID: 1032)
