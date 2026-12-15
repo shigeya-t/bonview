@@ -33,6 +33,8 @@ let package = Package(
         .library(name: "TSCore", targets: ["TSCore"]),
         .library(name: "MediaCore", targets: ["MediaCore"]),
         .library(name: "ChannelScan", targets: ["ChannelScan"]),
+        .library(name: "CoreSupport", targets: ["CoreSupport"]),
+        .library(name: "PlaybackCore", targets: ["PlaybackCore"]),
         .library(name: "SettingsSync", targets: ["SettingsSync"]),
         .library(name: "DeviceShare", targets: ["DeviceShare"]),
     ],

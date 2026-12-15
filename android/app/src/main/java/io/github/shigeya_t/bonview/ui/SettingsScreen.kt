@@ -1,0 +1,190 @@
+package io.github.shigeya_t.bonview.ui
+
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.RadioButton
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.unit.dp
+import io.github.shigeya_t.bonview.NativeCore
+import io.github.shigeya_t.bonview.PlayerModel
+import io.github.shigeya_t.bonview.ServerProfile
+import io.github.shigeya_t.bonview.SessionState
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun SettingsScreen(model: PlayerModel, onBack: () -> Unit, onEdit: (ServerProfile) -> Unit, onAdd: () -> Unit) {
+  val profiles by model.profiles.collectAsState()
+  val currentId by model.currentProfileId.collectAsState()
+  val state by model.state.collectAsState()
+  Scaffold(
+    topBar = {
+      TopAppBar(
+        title = { Text("設定") },
+        navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "戻る") } },
+      )
+    },
+  ) { padding ->
+    Column(Modifier.padding(padding).fillMaxSize().verticalScroll(rememberScrollState())) {
+      SectionHeader("BonDriver サーバー")
+      for (p in profiles) {
+        Row(
+          Modifier.fillMaxWidth().clickable { model.selectProfile(p.id) }.padding(horizontal = 8.dp),
+          verticalAlignment = Alignment.CenterVertically,
+        ) {
+          RadioButton(selected = p.id == currentId, onClick = { model.selectProfile(p.id) })
+          Column(Modifier.weight(1f).padding(vertical = 8.dp)) {
+            Text(p.displayName)
+            Text(
+              "${p.address}:${p.port}  ${p.bonDriver}",
+              style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            if (p.id == currentId && state.connection == SessionState.Connection.CONNECTED) {
+              Text("接続中", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+            }
+          }
+          IconButton(onClick = { onEdit(p) }) { Icon(Icons.Filled.Edit, contentDescription = "編集") }
+        }
+      }
+      Row(
+        Modifier.fillMaxWidth().clickable(onClick = onAdd).padding(horizontal = 20.dp, vertical = 14.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
+      ) {
+        Icon(Icons.Filled.Add, contentDescription = null)
+        Text("サーバーを追加")
+      }
+      HorizontalDivider()
+      SectionHeader("情報")
+      Text(
+        "BonView 0.1.0\nFFmpeg ${NativeCore.ffmpegVersion()} (LGPL 2.1)",
+        style = MaterialTheme.typography.bodySmall,
+        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+      )
+    }
+  }
+}
+
+@Composable
+private fun SectionHeader(text: String) {
+  Text(
+    text, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary,
+    modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 4.dp),
+  )
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun ServerEditor(
+  initial: ServerProfile,
+  isNew: Boolean,
+  onCancel: () -> Unit,
+  onSave: (ServerProfile) -> Unit,
+  onDelete: (ServerProfile) -> Unit,
+) {
+  var p by remember { mutableStateOf(initial) }
+  var portText by remember { mutableStateOf(initial.port.toString()) }
+  val port = portText.toIntOrNull()?.takeIf { it in 1..65535 }
+  val valid = p.address.isNotBlank() && port != null
+  Scaffold(
+    topBar = {
+      TopAppBar(
+        title = { Text(if (isNew) "サーバーを追加" else "サーバーを編集") },
+        navigationIcon = { IconButton(onClick = onCancel) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "戻る") } },
+        actions = { TextButton(onClick = { onSave(p.copy(port = port ?: p.port)) }, enabled = valid) { Text("保存") } },
+      )
+    },
+  ) { padding ->
+    Column(
+      Modifier.padding(padding).fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
+      verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+      OutlinedTextField(p.name, { p = p.copy(name = it) }, label = { Text("表示名") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+      Text("接続方式", style = MaterialTheme.typography.labelLarge)
+      Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        for (kind in ServerProfile.Kind.entries) {
+          FilterChip(
+            selected = p.kind == kind,
+            onClick = {
+              if (p.kind != kind) {
+                // Keep a custom port; switch the default one.
+                if (portText == p.kind.defaultPort.toString()) portText = kind.defaultPort.toString()
+                p = p.copy(kind = kind)
+              }
+            },
+            label = { Text(kind.label) },
+          )
+        }
+      }
+      OutlinedTextField(
+        p.address, { p = p.copy(address = it) }, label = { Text("アドレス") }, singleLine = true,
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri), modifier = Modifier.fillMaxWidth(),
+      )
+      OutlinedTextField(
+        portText, { portText = it.filter(Char::isDigit).take(5) }, label = { Text("ポート") }, singleLine = true,
+        isError = port == null, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.fillMaxWidth(),
+      )
+      when (p.kind) {
+        ServerProfile.Kind.PROXY -> {
+          OutlinedTextField(
+            p.bonDriver, { p = p.copy(bonDriver = it) }, label = { Text("BonDriver") },
+            placeholder = { Text("BonDriver_PT3-T.dll / ProxyExのグループ名") }, singleLine = true, modifier = Modifier.fillMaxWidth(),
+          )
+          Text("チャンネルロック", style = MaterialTheme.typography.labelLarge)
+          Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            for ((value, label) in listOf(0 to "なし (0)", 1 to "1", 2 to "2", 3 to "3", 255 to "占有 (255)")) {
+              FilterChip(selected = p.channelLock == value, onClick = { p = p.copy(channelLock = value) }, label = { Text(label) })
+            }
+          }
+          Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("サーバーにスクランブル解除を要求 (B25)", Modifier.weight(1f))
+            Switch(checked = p.requestB25, onCheckedChange = { p = p.copy(requestB25 = it) })
+          }
+        }
+        ServerProfile.Kind.TUNNEL -> {
+          OutlinedTextField(
+            p.bonDriver, { p = p.copy(bonDriver = it) }, label = { Text("接続先BonDriver (ORIGIN)") },
+            placeholder = { Text("PT3-T") }, singleLine = true, modifier = Modifier.fillMaxWidth(),
+          )
+          Text(
+            "ORIGIN はサーバー側の BonDriver_*.dll の * 部分です（BonDriverTunnel.exe と同じフォルダに置いたもの）。BonDriverLocalProxy と多段接続する場合は Proxy0_PT3-T のように指定します。チャンネルロックはありません。",
+            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+          )
+        }
+      }
+      if (!isNew) {
+        TextButton(onClick = { onDelete(initial) }) { Text("このサーバーを削除", color = MaterialTheme.colorScheme.error) }
+      }
+    }
+  }
+}
