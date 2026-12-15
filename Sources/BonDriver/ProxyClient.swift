@@ -61,8 +61,16 @@ public final class ProxyClient: BonDriver, @unchecked Sendable {
     /// Equivalent to `CreateBonDriver()` exported by BonDriver_Proxy.dll.
     public static func connect(config: ProxyConfig) throws -> ProxyClient {
         if config.useMagicPacket, let mac = config.macAddress {
+            #if os(macOS)
             try WakeOnLAN.send(mac: mac, host: config.magicPacketAddress ?? config.address,
                                port: config.magicPacketPort ?? config.port)
+            #else
+            // iOS can't send broadcasts without Apple's multicast entitlement and has no setting to
+            // turn this off (a profile synced from a Mac): a packet that can't be sent must not
+            // stop the connection.
+            try? WakeOnLAN.send(mac: mac, host: config.magicPacketAddress ?? config.address,
+                                port: config.magicPacketPort ?? config.port)
+            #endif
         }
         let sock = try TCPSocket.connect(host: config.address, port: config.port,
                                          timeout: TimeInterval(max(1, config.connectTimeout)))

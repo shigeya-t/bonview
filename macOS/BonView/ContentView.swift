@@ -231,7 +231,7 @@ struct AudioSwitches: View {
             .fixedSize()
             .help("音声切替: \(labels.indices.contains(model.audioIndex) ? labels[model.audioIndex] : "")")
         }
-        if model.status.isDualMono {
+        if model.isDualMono {
             HStack(spacing: 4) {
                 Text("二重音声").font(.caption).foregroundStyle(.secondary)
                 Picker("二重音声", selection: $model.dualMono) {

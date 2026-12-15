@@ -94,9 +94,6 @@ void tv_decoder_set_dual_mono_mode(TVDecoder *dec, int mode);
 /// synchronously from this call. Returns 0 or a negative AVERROR.
 int tv_decoder_feed(TVDecoder *dec, const uint8_t *data, int size, int64_t pts, int64_t dts);
 
-/// Drop all buffered state (after a discontinuity or channel change).
-void tv_decoder_flush(TVDecoder *dec);
-
 /// Human-readable codec name, e.g. "mpeg2video (sw)" / "h264 (VideoToolbox)".
 const char *tv_decoder_description(TVDecoder *dec);
 

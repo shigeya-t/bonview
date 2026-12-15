@@ -506,25 +506,13 @@ public enum AribTime {
     public static func date(mjdBCD b: [UInt8]) -> Date? {
         guard b.count == 5, !b.allSatisfy({ $0 == 0xFF }) else { return nil }
         let mjd = Int(b[0]) << 8 | Int(b[1])
-        // Corrupt data: the formula below is only valid from 1900-03-01 (MJD 15079).
+        // Corrupt data: no broadcast is dated before 1900-03-01 (MJD 15079).
         guard mjd >= 15079, let hour = bcd(b[2], max: 23), let minute = bcd(b[3], max: 59),
               let second = bcd(b[4], max: 60) else { return nil }
-        // ETSI EN 300 468 Annex C
-        let yp = Int((Double(mjd) - 15078.2) / 365.25)
-        let mp = Int((Double(mjd) - 14956.1 - Double(Int(Double(yp) * 365.25))) / 30.6001)
-        let day = mjd - 14956 - Int(Double(yp) * 365.25) - Int(Double(mp) * 30.6001)
-        let k = (mp == 14 || mp == 15) ? 1 : 0
-        var c = DateComponents()
-        c.year = 1900 + yp + k
-        c.month = mp - 1 - k * 12
-        c.day = day
-        c.hour = hour
-        c.minute = minute
-        c.second = second
-        c.timeZone = jst
-        var cal = Calendar(identifier: .gregorian)
-        cal.timeZone = jst
-        return cal.date(from: c)
+        // MJD counts days; MJD 40587 is 1970-01-01. JST is UTC+9 with no daylight saving time.
+        // Plain arithmetic: this runs for every event of every EIT section.
+        let seconds = (mjd - 40587) * 86_400 + hour * 3600 + minute * 60 + second - 9 * 3600
+        return Date(timeIntervalSince1970: TimeInterval(seconds))
     }
 
     public static func duration(bcd b: [UInt8]) -> TimeInterval? {

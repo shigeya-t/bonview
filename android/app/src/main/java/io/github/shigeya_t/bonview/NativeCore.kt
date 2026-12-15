@@ -40,7 +40,6 @@ object NativeCore {
   @JvmStatic external fun startEpgGrab(session: Long)
   @JvmStatic external fun cancelEpgGrab(session: Long)
   @JvmStatic external fun clearEpg(session: Long)
-  @JvmStatic external fun saveEpg(session: Long)
   /** Guide lookup (Guide.swift `GuideStore.Query` → `Reply`). */
   @JvmStatic external fun epgQuery(session: Long, json: ByteArray): ByteArray?
   /** GL thread: the GL context is new. */

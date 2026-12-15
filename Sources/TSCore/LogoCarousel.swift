@@ -193,10 +193,15 @@ public struct LogoCarouselAssembler: Sendable {
     private var modules: [ModuleKey: Module] = [:]
     /// Modules already assembled (they repeat in every cycle of the carousel).
     private var done: Set<ModuleKey> = []
-    private var totalBytes = 0
+    private(set) var totalBytes = 0
+    var moduleCount: Int { modules.count }
     /// Most block data kept for incomplete modules (a whole BS + CS cycle is a few hundred KB).
     static let maxBytes = 8 << 20
     static let maxModuleSize = 1 << 20
+    /// Most incomplete modules kept, and most completed ones remembered (a carousel has a dozen
+    /// logo modules; versions change rarely).
+    static let maxModules = 256
+    static let maxDone = 1024
 
     public init() {}
 
@@ -215,16 +220,25 @@ public struct LogoCarouselAssembler: Sendable {
         case 0x3B:
             guard let dii = DSMCCDownloadInfo(s) else { return [] }
             var out: [(logo: CarouselLogo, version: UInt16)] = []
-            for m in dii.modules where Self.isLogoModule(m.name) && m.size <= Self.maxModuleSize {
+            // An empty module could never complete: it would stay "assembling" and hold a slot.
+            for m in dii.modules where Self.isLogoModule(m.name) && (1...Self.maxModuleSize).contains(m.size) {
                 let key = ModuleKey(downloadID: dii.downloadID, moduleID: m.id, version: m.version)
                 guard !done.contains(key) else { continue }
                 // A new version replaces what was collected of older ones.
                 for k in modules.keys where k.downloadID == key.downloadID && k.moduleID == key.moduleID && k.version != key.version {
                     totalBytes -= modules.removeValue(forKey: k)?.bytes ?? 0
                 }
-                var module = modules.removeValue(forKey: key) ?? Module()
+                if modules[key] == nil, modules.count >= Self.maxModules { dropUnclaimed(untilFree: 0) }
+                guard var module = modules.removeValue(forKey: key) ?? (modules.count < Self.maxModules ? Module() : nil) else { continue }
                 module.info = m
                 module.blockSize = dii.blockSize
+                // Blocks received before the DII that do not fit the announced module.
+                let count = (m.size + dii.blockSize - 1) / dii.blockSize
+                for (n, block) in module.blocks where n >= count || block.count > dii.blockSize {
+                    module.blocks[n] = nil
+                    module.bytes -= block.count
+                    totalBytes -= block.count
+                }
                 modules[key] = module
                 out += complete(key)
             }
@@ -232,22 +246,35 @@ public struct LogoCarouselAssembler: Sendable {
         case 0x3C:
             guard let ddb = DSMCCDataBlock(s) else { return [] }
             let key = ModuleKey(downloadID: ddb.downloadID, moduleID: ddb.moduleID, version: ddb.moduleVersion)
-            guard !done.contains(key) else { return [] }
-            var module = modules.removeValue(forKey: key) ?? Module()
-            if module.info == nil, module.blocks[ddb.blockNumber] == nil, totalBytes + ddb.data.count > Self.maxBytes {
-                // Not known to be a logo module and no room: drop it.
-                if !module.blocks.isEmpty { modules[key] = module }
-                return []
+            guard !ddb.data.isEmpty, !done.contains(key) else { return [] }
+            guard var module = modules[key] ?? (modules.count < Self.maxModules ? Module() : nil) else { return [] }
+            guard module.blocks[ddb.blockNumber] == nil else { return [] }
+            if let info = module.info, let blockSize = module.blockSize {
+                // Only the blocks the DII announced, each at most one block long.
+                guard ddb.blockNumber < (info.size + blockSize - 1) / blockSize, ddb.data.count <= blockSize else { return [] }
             }
-            if module.blocks[ddb.blockNumber] == nil {
-                module.blocks[ddb.blockNumber] = Array(ddb.data)
-                module.bytes += ddb.data.count
-                totalBytes += ddb.data.count
-            }
+            // A logo module's block makes room by dropping modules no DII has claimed yet;
+            // otherwise, without room, the block is dropped (it comes round again next cycle).
+            if module.info != nil, totalBytes + ddb.data.count > Self.maxBytes { dropUnclaimed(untilFree: ddb.data.count) }
+            guard totalBytes + ddb.data.count <= Self.maxBytes else { return [] }
+            modules[key] = nil
+            module.blocks[ddb.blockNumber] = Array(ddb.data)
+            module.bytes += ddb.data.count
+            totalBytes += ddb.data.count
             modules[key] = module
             return complete(key)
         default:
             return []
+        }
+    }
+
+    /// Drops modules no DII has claimed as logo modules until `bytes` more fit and there is room
+    /// for one more module.
+    private mutating func dropUnclaimed(untilFree bytes: Int) {
+        for (k, m) in modules where m.info == nil {
+            modules[k] = nil
+            totalBytes -= m.bytes
+            if totalBytes + bytes <= Self.maxBytes, modules.count < Self.maxModules { return }
         }
     }
 
@@ -257,6 +284,8 @@ public struct LogoCarouselAssembler: Sendable {
         guard count > 0, (0..<count).allSatisfy({ module.blocks[$0] != nil }) else { return [] }
         modules[key] = nil
         totalBytes -= module.bytes
+        // Forgetting what was done only means assembling a module once more.
+        if done.count >= Self.maxDone { done.removeAll() }
         done.insert(key)
         var data: [UInt8] = []
         data.reserveCapacity(info.size)

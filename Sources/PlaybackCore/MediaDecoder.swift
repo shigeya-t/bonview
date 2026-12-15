@@ -66,6 +66,4 @@ package final class MediaDecoder {
             _ = tv_decoder_feed(raw, base, Int32(buf.count), pts ?? Int64.min, dts ?? Int64.min)
         }
     }
-
-    package func flush() { tv_decoder_flush(raw) }
 }

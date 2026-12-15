@@ -43,10 +43,11 @@ fun CaptionLayer(
     val h = w / aspect
     val rect = RectF((size.width - w) / 2, (size.height - h) / 2, (size.width + w) / 2, (size.height + h) / 2)
     if (rect.width() < 1 || rect.height() < 1) return@Canvas
-    superimpose?.let { painter.drawPlane(this, it, rect) }
     caption?.let {
       if (style == CaptionStyle.SIMPLE) painter.drawSimple(this, it.lines, rect) else painter.drawPlane(this, it, rect)
     }
+    // Superimpose (news flashes, emergency information) on top, as in the Apple apps.
+    superimpose?.let { painter.drawPlane(this, it, rect) }
   }
 }
 

@@ -15,7 +15,6 @@ public struct PlayerStatus: Sendable, Equatable {
     public var scrambledPackets = 0
     /// The selected service's video/audio was scrambled during the last second.
     public var isScrambled = false
-    public var droppedPES = 0
     public var bufferedSeconds: Double = 0
     public var videoCodec = ""
     public var audioCodec = ""
@@ -78,7 +77,6 @@ public final class MediaPipeline<Presenter: MediaPresenter>: @unchecked Sendable
     private var status = PlayerStatus()
     private var bytesWindow = 0
     private var windowStart = Date()
-    private var droppedPES = 0
     private var lastScrambledSelected = 0
     private var pendingBytes = 0
     private let pendingLock = Lock()
@@ -194,7 +192,6 @@ public final class MediaPipeline<Presenter: MediaPresenter>: @unchecked Sendable
         status = PlayerStatus()
         bytesWindow = 0
         windowStart = Date()
-        droppedPES = 0
         lastScrambledSelected = 0
     }
 
@@ -294,11 +291,11 @@ public final class MediaPipeline<Presenter: MediaPresenter>: @unchecked Sendable
         switch track {
         case .video:
             if !videoEnabled { return }
-            guard let v = video, v.pid == info.pid else { droppedPES += 1; return }
+            guard let v = video, v.pid == info.pid else { return }
             let (pts, dts) = unwrapTimestamps(pes)
             v.feed(pes.payload, pts: pts, dts: dts)
         case .audio:
-            guard let a = audio, a.pid == info.pid else { droppedPES += 1; return }
+            guard let a = audio, a.pid == info.pid else { return }
             if a.streamType == 0x0F, let mode = AACChannelMode.detect(adts: pes.payload) {
                 observeChannelMode(mode == .dualMono)
             }
@@ -432,7 +429,6 @@ public final class MediaPipeline<Presenter: MediaPresenter>: @unchecked Sendable
         if st.scrambledSelectedPackets < lastScrambledSelected { lastScrambledSelected = 0 }
         status.isScrambled = st.scrambledSelectedPackets - lastScrambledSelected > 0
         lastScrambledSelected = st.scrambledSelectedPackets
-        status.droppedPES = droppedPES
         status.bufferedSeconds = presenter.bufferedSeconds
         bytesWindow = 0
         windowStart = now

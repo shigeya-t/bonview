@@ -79,7 +79,6 @@ static void j_set_channels(JNIEnv *env, jclass cls, jlong s, jbyteArray json) {
 static void j_start_epg_grab(JNIEnv *env, jclass cls, jlong s) { bv_session_start_epg_grab(s); }
 static void j_cancel_epg_grab(JNIEnv *env, jclass cls, jlong s) { bv_session_cancel_epg_grab(s); }
 static void j_clear_epg(JNIEnv *env, jclass cls, jlong s) { bv_session_clear_epg(s); }
-static void j_save_epg(JNIEnv *env, jclass cls, jlong s) { bv_session_save_epg(s); }
 
 static jbyteArray j_epg_query(JNIEnv *env, jclass cls, jlong s, jbyteArray json) {
     char *out = NULL;
@@ -117,7 +116,6 @@ static const JNINativeMethod methods[] = {
     {"startEpgGrab", "(J)V", (void *)j_start_epg_grab},
     {"cancelEpgGrab", "(J)V", (void *)j_cancel_epg_grab},
     {"clearEpg", "(J)V", (void *)j_clear_epg},
-    {"saveEpg", "(J)V", (void *)j_save_epg},
     {"epgQuery", "(J[B)[B", (void *)j_epg_query},
     {"glReset", "(J)V", (void *)j_gl_reset},
     {"glDraw", "(JII)V", (void *)j_gl_draw},

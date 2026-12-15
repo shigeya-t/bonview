@@ -105,6 +105,51 @@ enum CarouselBuilder {
         #expect(blocks.flatMap { asm.push($0) }.isEmpty)
     }
 
+    @Test func blocksOutsideTheAnnouncedModuleAreIgnored() throws {
+        let content = CarouselBuilder.module(type: 5, logos: [(0x4A, [(4, 0x40F1, 211)], Self.png)])
+        let blockSize = 200
+        var asm = LogoCarouselAssembler()
+        // Before the DII: an oversized block and one past the end are kept for now…
+        _ = asm.push(CarouselBuilder.ddb(module: 0, version: 1, block: 0, data: [UInt8](repeating: 0, count: 300)[...]))
+        _ = asm.push(CarouselBuilder.ddb(module: 0, version: 1, block: 500, data: [1, 2, 3][...]))
+        #expect(asm.totalBytes == 303)
+        // …and dropped when the DII says how big the module is.
+        _ = asm.push(CarouselBuilder.dii(modules: [(0, content.count, 1, "LOGO-05", false)], blockSize: blockSize))
+        #expect(asm.totalBytes == 0)
+        // After it, blocks past the end, longer than a block or empty are not stored.
+        _ = asm.push(CarouselBuilder.ddb(module: 0, version: 1, block: 65535, data: [UInt8](repeating: 0, count: 100)[...]))
+        _ = asm.push(CarouselBuilder.ddb(module: 0, version: 1, block: 0, data: [UInt8](repeating: 0, count: 201)[...]))
+        _ = asm.push(CarouselBuilder.ddb(module: 0, version: 1, block: 0, data: [][...]))
+        #expect(asm.totalBytes == 0)
+        // The real blocks still assemble the logo.
+        let result = CarouselBuilder.blocks(module: 0, version: 1, content: content, blockSize: blockSize).flatMap { asm.push($0) }
+        #expect(result.map(\.logo.logoID) == [0x4A])
+        #expect(asm.totalBytes == 0 && asm.moduleCount == 0)
+    }
+
+    @Test func unclaimedModulesAreBoundedAndMakeWayForLogos() throws {
+        var asm = LogoCarouselAssembler()
+        // Blocks of modules no DII has claimed: at most maxModules of them, in maxBytes.
+        for id in 0..<(LogoCarouselAssembler.maxModules + 50) {
+            _ = asm.push(CarouselBuilder.ddb(module: UInt16(100 + id), version: 0, block: 0, data: [UInt8](repeating: 0, count: 4000)[...]))
+        }
+        #expect(asm.moduleCount == LogoCarouselAssembler.maxModules)
+        #expect(asm.totalBytes <= LogoCarouselAssembler.maxBytes)
+        // A logo module announced now still gets a place and is assembled.
+        let content = CarouselBuilder.module(type: 5, logos: [(0x4A, [(4, 0x40F1, 211)], Self.png)])
+        _ = asm.push(CarouselBuilder.dii(modules: [(0, content.count, 1, "LOGO-05", false)], blockSize: 4066))
+        let result = CarouselBuilder.blocks(module: 0, version: 1, content: content, blockSize: 4066).flatMap { asm.push($0) }
+        #expect(result.map(\.logo.logoID) == [0x4A])
+    }
+
+    @Test func emptyLogoModuleIsIgnored() throws {
+        // Size 0: no block can complete it, so it must not be kept as a module being assembled.
+        var asm = LogoCarouselAssembler()
+        _ = asm.push(CarouselBuilder.dii(modules: [(0, 0, 1, "LOGO-05", false)], blockSize: 4066))
+        #expect(!asm.isAssembling)
+        #expect(asm.moduleCount == 0)
+    }
+
     @Test func compressedModule() throws {
         let content = CarouselBuilder.module(type: 2, logos: [(7, [(4, 0x40F1, 101)], Self.png)])
         // zlib header + stored deflate block + Adler-32.
