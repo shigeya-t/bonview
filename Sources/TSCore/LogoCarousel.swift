@@ -220,7 +220,8 @@ public struct LogoCarouselAssembler: Sendable {
         case 0x3B:
             guard let dii = DSMCCDownloadInfo(s) else { return [] }
             var out: [(logo: CarouselLogo, version: UInt16)] = []
-            for m in dii.modules where Self.isLogoModule(m.name) && m.size <= Self.maxModuleSize {
+            // An empty module could never complete: it would stay "assembling" and hold a slot.
+            for m in dii.modules where Self.isLogoModule(m.name) && (1...Self.maxModuleSize).contains(m.size) {
                 let key = ModuleKey(downloadID: dii.downloadID, moduleID: m.id, version: m.version)
                 guard !done.contains(key) else { continue }
                 // A new version replaces what was collected of older ones.

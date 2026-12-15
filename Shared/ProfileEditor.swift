@@ -54,7 +54,8 @@ struct ProfileEditor: View {
         }
         #if os(macOS)
         // iOS needs Apple's multicast entitlement to send the broadcast (README: macOS only).
-        // A profile synced from a Mac keeps its setting and still sends the unicast packet.
+        // A profile synced from a Mac keeps its setting; there a failed packet doesn't stop the
+        // connection (ProxyClient.connect).
         Section("Wake on LAN") {
             Toggle("接続前にマジックパケットを送信", isOn: $profile.config.useMagicPacket)
             Field("MACアドレス") {

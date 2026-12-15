@@ -142,6 +142,14 @@ enum CarouselBuilder {
         #expect(result.map(\.logo.logoID) == [0x4A])
     }
 
+    @Test func emptyLogoModuleIsIgnored() throws {
+        // Size 0: no block can complete it, so it must not be kept as a module being assembled.
+        var asm = LogoCarouselAssembler()
+        _ = asm.push(CarouselBuilder.dii(modules: [(0, 0, 1, "LOGO-05", false)], blockSize: 4066))
+        #expect(!asm.isAssembling)
+        #expect(asm.moduleCount == 0)
+    }
+
     @Test func compressedModule() throws {
         let content = CarouselBuilder.module(type: 2, logos: [(7, [(4, 0x40F1, 101)], Self.png)])
         // zlib header + stored deflate block + Adler-32.
