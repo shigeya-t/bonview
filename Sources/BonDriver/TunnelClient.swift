@@ -1,4 +1,10 @@
+import CoreSupport
+#if canImport(Darwin)
 import Foundation
+#else
+import Dispatch
+import FoundationEssentials
+#endif
 
 /// BonDriver_Tunnel for macOS: talks to xtne6f's BonDriverTunnel.exe.
 ///
@@ -23,7 +29,7 @@ public final class TunnelClient: BonDriver, @unchecked Sendable {
         get { handlerLock.lock(); defer { handlerLock.unlock() }; return _errorHandler }
         set { handlerLock.lock(); _errorHandler = newValue; handlerLock.unlock() }
     }
-    private let handlerLock = NSLock()
+    private let handlerLock = Lock()
     private var _tsHandler: ((Data) -> Void)?
     private var _errorHandler: ((BonDriverError) -> Void)?
     /// IBonDriver version reported by the server (1–3).
@@ -31,7 +37,7 @@ public final class TunnelClient: BonDriver, @unchecked Sendable {
 
     static let maxTsBuf = 481_280
 
-    private let lock = NSRecursiveLock()
+    private let lock = RecursiveLock()
     /// Used under `lock`; also read under `stateLock` by `release` (to cut a read that hangs).
     private var socket: TCPSocket? {
         get { stateLock.lock(); defer { stateLock.unlock() }; return _socket }
@@ -44,7 +50,7 @@ public final class TunnelClient: BonDriver, @unchecked Sendable {
     private var sequence: UInt32 = 0
     private var failed = false
 
-    private let stateLock = NSLock()
+    private let stateLock = Lock()
     private var _signal: Float = 0
     private var _space: UInt32?
     private var _channel: UInt32?
@@ -53,7 +59,7 @@ public final class TunnelClient: BonDriver, @unchecked Sendable {
     /// An `openTuner` is in progress (a second one waiting for the first would start a second pump).
     private var opening = false
     private var released = false
-    private var pump: Thread?
+    private var pump: WorkerThread?
     private let pumpDone = DispatchSemaphore(value: 0)
 
     private init(config: TunnelConfig) {
@@ -208,7 +214,7 @@ public final class TunnelClient: BonDriver, @unchecked Sendable {
     // MARK: - TS pump (GetTsStream polling)
 
     private func startPump() {
-        let t = Thread { [weak self, pumpDone] in
+        let t = WorkerThread(name: "BonDriver_Tunnel GetTsStream", highPriority: true) { [weak self, pumpDone] in
             defer { pumpDone.signal() }
             var lastSignal = -Double.infinity // system uptime: unaffected by clock changes
             while let self, self.pumpRunning {
@@ -226,14 +232,12 @@ public final class TunnelClient: BonDriver, @unchecked Sendable {
                         let bits = try self.dword("GSig")
                         self.stateLock.lock(); self._signal = Float(bitPattern: bits); self.stateLock.unlock()
                     }
-                    if data.isEmpty || remain == 0 { Thread.sleep(forTimeInterval: 0.02) }
+                    if data.isEmpty || remain == 0 { WorkerThread.sleep(seconds: 0.02) }
                 } catch {
                     return
                 }
             }
         }
-        t.name = "BonDriver_Tunnel GetTsStream"
-        t.qualityOfService = .userInteractive
         pump = t
         t.start()
     }
@@ -246,7 +250,7 @@ public final class TunnelClient: BonDriver, @unchecked Sendable {
     private func stopPump() {
         guard let p = pump else { return }
         pump = nil
-        if p == Thread.current { return }
+        if p.isCurrent { return }
         stateLock.lock(); let releasing = released; stateLock.unlock()
         if releasing, pumpDone.wait(timeout: .now() + .seconds(Self.releaseTimeout)) == .timedOut {
             // The server stopped answering: end the read now instead of after the full timeout.

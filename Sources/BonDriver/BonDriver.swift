@@ -1,4 +1,8 @@
+#if canImport(Darwin)
 import Foundation
+#else
+import FoundationEssentials
+#endif
 
 /// Result of a channel change, matching BonDriverProxy's SetChannel2 reply codes.
 public enum SetChannelResult: Sendable, Equatable {

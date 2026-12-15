@@ -1,9 +1,10 @@
 #if canImport(Darwin)
 import Darwin
-#elseif canImport(Android)
-import Android
-#endif
 import Foundation
+#else
+import Android
+import FoundationEssentials
+#endif
 
 public enum WakeOnLAN {
     /// 255.255.255.255 (the same in either byte order; Bionic's INADDR_BROADCAST is a cast macro

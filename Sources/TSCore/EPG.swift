@@ -1,4 +1,10 @@
+import CoreSupport
+#if canImport(Darwin)
 import Foundation
+#else
+import Dispatch
+import FoundationEssentials
+#endif
 
 public typealias EPGServiceKey = ProgramCache.ServiceKey
 
@@ -285,7 +291,7 @@ public final class EPGCollector: @unchecked Sendable {
     /// Kept across `resetStream`: a carousel burst may be read over several visits.
     private var carousel = LogoCarouselAssembler()
     // Under `lock`.
-    private let lock = NSLock()
+    private let lock = Lock()
     private var updates = EPGStore()
     private var logoUpdates = LogoStore()
     private var progress = EITScheduleProgress()

@@ -1,4 +1,8 @@
+#if canImport(Darwin)
 import Foundation
+#else
+import FoundationEssentials
+#endif
 
 /// Broadcaster homepages, looked up from the service name broadcast in the SDT.
 ///
@@ -74,11 +78,16 @@ public enum StationHomepage {
         return c.url
     }
 
-    /// NFKC (full-width → half-width), upper case, without spaces and separators.
+    /// Full-width ASCII → ASCII, upper case, without spaces and separators. (Not full NFKC, which
+    /// needs ICU on Android; the width folding is the part broadcast service names need.)
     static func normalize(_ s: String) -> String {
-        let dropped = CharacterSet.whitespacesAndNewlines
-            .union(CharacterSet(charactersIn: "・-‐−_~〜～.･"))
+        var folded = String.UnicodeScalarView()
+        for u in s.unicodeScalars {
+            folded.append((0xFF01...0xFF5E).contains(u.value) ? Unicode.Scalar(u.value - 0xFEE0)! : u)
+        }
         return String(String.UnicodeScalarView(
-            s.precomposedStringWithCompatibilityMapping.uppercased().unicodeScalars.filter { !dropped.contains($0) }))
+            String(folded).uppercased().unicodeScalars.filter { !$0.properties.isWhitespace && !separators.contains($0) }))
     }
+
+    private static let separators = Set("・-‐−_~〜～.･".unicodeScalars)
 }

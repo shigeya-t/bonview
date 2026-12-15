@@ -1,4 +1,8 @@
+#if canImport(Darwin)
 import Foundation
+#else
+import FoundationEssentials
+#endif
 
 /// Channel arrangement of an ADTS AAC frame, as far as it matters for 二重音声 (dual mono).
 ///

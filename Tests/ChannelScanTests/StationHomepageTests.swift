@@ -23,6 +23,8 @@ import Testing
         #expect(host("ＢＳフジ・１８１") == "www.bsfuji.tv")
         #expect(host("BS10スターチャンネル") == "www.star-ch.jp")
         #expect(host("WOWOWプライム") == "www.wowow.co.jp")
+        #expect(host("ＢＳ　日テレ") == "www.bs4.jp") // ideographic space
+        #expect(host("ＢＳ－ＴＢＳ") == "bs.tbs.co.jp")
     }
 
     @Test func unknownFallsBackToSearch() {

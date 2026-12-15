@@ -1,5 +1,9 @@
 import CZlib
+#if canImport(Darwin)
 import Foundation
+#else
+import FoundationEssentials
+#endif
 
 // Satellite (BS / CS) broadcaster logos, ARIB TR-B15 / STD-B21 全受信機共通データ.
 //

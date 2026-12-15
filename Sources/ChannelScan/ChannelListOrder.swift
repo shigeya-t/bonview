@@ -1,4 +1,8 @@
+#if canImport(Darwin)
 import Foundation
+#else
+import FoundationEssentials
+#endif
 
 /// User-defined ordering of the scanned channel list.
 ///
@@ -15,8 +19,8 @@ public enum ChannelListOrder {
 
     /// Move rows of a displayed sub-list (`displayed`: e.g. one tuning space with hidden entries
     /// left out) and return the new full order. Entries not in `displayed` keep their positions.
-    /// `source`/`destination` follow SwiftUI's `onMove` (destination is an insertion index).
-    public static func move(_ displayed: [String], from source: IndexSet, to destination: Int, in full: [String]) -> [String] {
+    /// `source`/`destination` follow SwiftUI's `onMove` (an IndexSet; destination is an insertion index).
+    public static func move(_ displayed: [String], from source: some Collection<Int>, to destination: Int, in full: [String]) -> [String] {
         var moved = displayed
         let picked = source.sorted().filter { $0 < moved.count }.map { moved[$0] }
         let before = source.filter { $0 < destination }.count

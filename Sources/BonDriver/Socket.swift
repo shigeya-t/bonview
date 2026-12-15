@@ -1,9 +1,11 @@
+import CoreSupport
 #if canImport(Darwin)
 import Darwin
-#elseif canImport(Android)
-import Android
-#endif
 import Foundation
+#else
+import Android
+import FoundationEssentials
+#endif
 
 /// Minimal blocking TCP socket used by the proxy client (and the test server).
 final class TCPSocket: @unchecked Sendable {
@@ -13,9 +15,9 @@ final class TCPSocket: @unchecked Sendable {
     /// a full socket buffer.
     private var fd: Int32
     /// Serialises writers (one packet at a time).
-    private let writeLock = NSLock()
+    private let writeLock = Lock()
     /// Guards changes to `fd`; never held while blocking.
-    private let fdLock = NSLock()
+    private let fdLock = Lock()
 
     init(fd: Int32) {
         self.fd = fd

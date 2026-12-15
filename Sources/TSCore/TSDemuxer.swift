@@ -1,4 +1,8 @@
+#if canImport(Darwin)
 import Foundation
+#else
+import FoundationEssentials
+#endif
 
 public struct ServiceInfo: Identifiable, Equatable, Sendable {
     public var serviceID: UInt16
@@ -12,7 +16,7 @@ public struct ServiceInfo: Identifiable, Equatable, Sendable {
     /// ISDB-T partial reception (ワンセグ) PMTs live at 0x1FC8–0x1FCF.
     public var isOneSeg: Bool { (0x1FC8...0x1FCF).contains(pmtPID) }
     public var hasVideo: Bool { streams.contains { $0.isVideo } }
-    public var displayName: String { name.isEmpty ? String(format: "サービス %d", serviceID) : name }
+    public var displayName: String { name.isEmpty ? "サービス \(serviceID)" : name }
 }
 
 public struct StreamSelection: Equatable, Sendable {

@@ -1,5 +1,10 @@
 import BonDriver
+import CoreSupport
+#if canImport(Darwin)
 import Foundation
+#else
+import FoundationEssentials
+#endif
 import TSCore
 
 /// A service found by a channel scan.
@@ -73,7 +78,7 @@ public struct ScannedChannel: Codable, Hashable, Sendable, Identifiable {
         var seen = Set<String>()
         var dups = Set<UInt16>()
         for svc in services.filter(\.isViewable).sorted(by: { $0.serviceID < $1.serviceID }) {
-            let key = svc.name.trimmingCharacters(in: .whitespaces)
+            let key = svc.name.trimmingWhitespace()
             if key.isEmpty { continue }
             if !seen.insert(key).inserted { dups.insert(svc.serviceID) }
         }
@@ -108,9 +113,9 @@ public final class ChannelScanner: @unchecked Sendable {
     }
 
     public let options: Options
-    private let cancelLock = NSLock()
+    private let cancelLock = Lock()
     private var _cancelled = false
-    private let demuxLock = NSLock()
+    private let demuxLock = Lock()
     private var demux = TSDemuxer()
 
     public init(options: Options = Options()) {
@@ -173,7 +178,7 @@ public final class ChannelScanner: @unchecked Sendable {
             let start = ProcessInfo.processInfo.systemUptime
             var result: ScannedChannel?
             while !isCancelled {
-                Thread.sleep(forTimeInterval: 0.05)
+                WorkerThread.sleep(seconds: 0.05)
                 let elapsed = ProcessInfo.processInfo.systemUptime - start
                 demuxLock.lock()
                 var tsid = demux.transportStreamID

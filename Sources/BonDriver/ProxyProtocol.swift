@@ -1,4 +1,8 @@
+#if canImport(Darwin)
 import Foundation
+#else
+import FoundationEssentials
+#endif
 
 /// BonDriverProxy wire protocol (BdpPacket.h).
 ///

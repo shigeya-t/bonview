@@ -1,4 +1,9 @@
+import CoreSupport
+#if canImport(Darwin)
 import Foundation
+#else
+import FoundationEssentials
+#endif
 
 /// Settings of BonDriver_Tunnel (`BonDriver_hoge.ini` next to the renamed BonDriver_Tunnel.dll).
 public struct TunnelConfig: Codable, Hashable, Sendable {
@@ -22,7 +27,7 @@ public struct TunnelConfig: Codable, Hashable, Sendable {
 
     /// Accepts `PT3-T`, `BonDriver_PT3-T` or `BonDriver_PT3-T.dll` and returns `PT3-T`.
     public static func normalizeOrigin(_ s: String) -> String {
-        var o = s.trimmingCharacters(in: .whitespaces)
+        var o = s.trimmingWhitespace()
         if o.lowercased().hasSuffix(".dll") { o = String(o.dropLast(4)) }
         if o.lowercased().hasPrefix("bondriver_") { o = String(o.dropFirst(10)) }
         return o
@@ -40,11 +45,11 @@ public struct TunnelConfig: Codable, Hashable, Sendable {
     public static func parse(_ text: String, fileName: String? = nil) throws -> TunnelConfig {
         var values: [String: String] = [:]
         for raw in text.split(whereSeparator: \.isNewline) {
-            let line = raw.trimmingCharacters(in: .whitespaces)
+            let line = raw.trimmingWhitespace()
             if line.isEmpty || line.hasPrefix(";") || line.hasPrefix("#") || line.hasPrefix("[") { continue }
             guard let eq = line.firstIndex(of: "=") else { continue }
-            let key = line[..<eq].trimmingCharacters(in: .whitespaces).uppercased()
-            var value = line[line.index(after: eq)...].trimmingCharacters(in: .whitespaces)
+            let key = line[..<eq].trimmingWhitespace().uppercased()
+            var value = line[line.index(after: eq)...].trimmingWhitespace()
             if value.count >= 2, let q = value.first, q == "\"" || q == "'", value.last == q {
                 value = String(value.dropFirst().dropLast())
             }
@@ -58,7 +63,9 @@ public struct TunnelConfig: Codable, Hashable, Sendable {
         if let o = values["ORIGIN"], !o.isEmpty {
             cfg.origin = o
         } else if let f = fileName {
-            let base = (f as NSString).deletingPathExtension
+            // The file name without its extension (NSString.deletingPathExtension).
+            let name = f.split(separator: "/").last.map(String.init) ?? f
+            let base = name.lastIndex(of: ".").flatMap { $0 > name.startIndex ? String(name[..<$0]) : nil } ?? name
             if base.lowercased().hasPrefix("bondriver_") { cfg.origin = String(base.dropFirst(10)) }
         }
         guard !cfg.origin.isEmpty else { throw ParseError.missing("ORIGIN") }
