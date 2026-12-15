@@ -17,7 +17,7 @@ import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
@@ -86,6 +86,7 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import java.util.TimeZone
+import kotlin.math.abs
 import kotlinx.coroutines.delay
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -147,8 +148,7 @@ fun PlayerScreen(
       VideoSurface(model.session, Modifier.fillMaxSize())
       CaptionLayer(captions, showCaptions, captionStyle, state.videoWidth, state.videoHeight, Modifier.fillMaxSize())
       PictureGestures(
-        fullScreen = true,
-        onSwipeUp = {}, onSwipeDown = exitFullScreen,
+        onSwipeUp = {}, onSwipeDown = exitFullScreen, onChannelStep = model::stepChannel,
         onTap = { if (controlsVisible) controlsVisible = false else controlsShownAt++ },
         modifier = Modifier.fillMaxSize(),
       )
@@ -233,8 +233,7 @@ fun PlayerScreen(
         VideoSurface(model.session, Modifier.fillMaxSize())
         CaptionLayer(captions, showCaptions, captionStyle, state.videoWidth, state.videoHeight, Modifier.fillMaxSize())
         PictureGestures(
-          fullScreen = false,
-          onSwipeUp = enterFullScreen, onSwipeDown = {},
+          onSwipeUp = enterFullScreen, onSwipeDown = {}, onChannelStep = model::stepChannel,
           onTap = { if (buttonVisible) buttonVisible = false else buttonShownAt++ },
           modifier = Modifier.fillMaxSize(),
         )
@@ -279,31 +278,41 @@ fun PlayerScreen(
   }
 }
 
-/** Swipes on the picture: up enters full screen, down (in full screen) leaves it; taps go to [onTap]. */
+/**
+ * Swipes on the picture, as in the iOS app: up enters full screen, down (in full screen) leaves it,
+ * left / right step to the next / previous channel. Taps go to [onTap].
+ */
 @Composable
 private fun PictureGestures(
-  fullScreen: Boolean,
   onSwipeUp: () -> Unit,
   onSwipeDown: () -> Unit,
+  onChannelStep: (Int) -> Unit,
   onTap: () -> Unit,
   modifier: Modifier,
 ) {
   val threshold = with(LocalDensity.current) { 48.dp.toPx() }
   val up by rememberUpdatedState(onSwipeUp)
   val down by rememberUpdatedState(onSwipeDown)
+  val step by rememberUpdatedState(onChannelStep)
   val tap by rememberUpdatedState(onTap)
-  var travel by remember { mutableFloatStateOf(0f) }
+  var dx by remember { mutableFloatStateOf(0f) }
+  var dy by remember { mutableFloatStateOf(0f) }
   Box(
     modifier
-      .pointerInput(fullScreen) {
-        detectVerticalDragGestures(
-          onDragStart = { travel = 0f },
+      .pointerInput(Unit) {
+        detectDragGestures(
+          onDragStart = { dx = 0f; dy = 0f },
           onDragEnd = {
-            if (travel < -threshold) up() else if (travel > threshold) down()
+            // Mostly along one axis (1.5 : 1, as on iOS); a diagonal drag does nothing.
+            when {
+              abs(dx) > abs(dy) * 1.5f && abs(dx) >= threshold -> step(if (dx < 0) 1 else -1)
+              abs(dy) > abs(dx) * 1.5f && abs(dy) >= threshold -> if (dy < 0) up() else down()
+            }
           },
         ) { change, amount ->
           change.consume()
-          travel += amount
+          dx += amount.x
+          dy += amount.y
         }
       }
       .pointerInput(Unit) { detectTapGestures { tap() } },
