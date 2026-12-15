@@ -1,5 +1,9 @@
 # Copy to local.properties (not committed). Android Studio also writes sdk.dir here.
 # sdk.dir=/path/to/android-sdk
+# Release AdMob IDs (register the Android app in AdMob). Without them release builds use Google's
+# test IDs too; debug builds always do.
+# admob.appId=ca-app-pub-0000000000000000~0000000000
+# admob.bannerUnitId=ca-app-pub-0000000000000000/0000000000
 # Release signing:
 # signing.storeFile=/path/to/bonview-upload.jks
 # signing.storePassword=…

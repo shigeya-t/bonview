@@ -5,10 +5,14 @@ plugins {
   id("org.jetbrains.kotlin.plugin.compose")
 }
 
-// Machine-local settings (see local.properties.example): signing.
+// Machine-local settings (see local.properties.example): the release AdMob IDs and signing.
 val local = Properties().apply {
   rootProject.file("local.properties").takeIf { it.exists() }?.inputStream()?.use { load(it) }
 }
+
+// Google's test IDs, so development builds never show live ads (real IDs: local.properties, release only).
+val testAdMobAppId = "ca-app-pub-3940256099942544~3347511713"
+val testBannerUnitId = "ca-app-pub-3940256099942544/9214589741"
 
 // ABIs to build: devices are arm64; x86_64 is for emulators on Intel hosts. `-Pabis=arm64-v8a`
 // builds one only.
@@ -26,6 +30,8 @@ android {
     versionCode = 1
     versionName = "0.1.0"
     ndk { abiFilters += abis }
+    manifestPlaceholders["admobAppId"] = testAdMobAppId
+    buildConfigField("String", "BANNER_UNIT_ID", "\"$testBannerUnitId\"")
   }
 
   signingConfigs {
@@ -45,6 +51,8 @@ android {
       isShrinkResources = true
       proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
       signingConfig = signingConfigs.findByName("release")
+      local.getProperty("admob.appId")?.let { manifestPlaceholders["admobAppId"] = it }
+      local.getProperty("admob.bannerUnitId")?.let { buildConfigField("String", "BANNER_UNIT_ID", "\"$it\"") }
     }
   }
 
@@ -55,11 +63,13 @@ android {
 
   buildFeatures {
     compose = true
+    buildConfig = true
   }
 
   sourceSets {
     getByName("main") {
       jniLibs.directories.add(layout.buildDirectory.dir("jniLibs").get().asFile.path)
+      assets.directories.add(layout.buildDirectory.dir("licenseAssets").get().asFile.path)
     }
   }
 }
@@ -70,7 +80,16 @@ val buildNative = tasks.register<Exec>("buildNative") {
   commandLine("scripts/build_android_native.sh", layout.buildDirectory.dir("jniLibs").get().asFile.path)
   environment("ABIS", abis.joinToString(" "))
 }
-tasks.named("preBuild") { dependsOn(buildNative) }
+// Licence texts for the licence screen: BonView's, the ARIB gaiji table's and FFmpeg's (unpacked
+// by scripts/build_ffmpeg_android.sh, which buildNative runs).
+val licenseAssets = tasks.register<Copy>("licenseAssets") {
+  dependsOn(buildNative)
+  into(layout.buildDirectory.dir("licenseAssets/licenses"))
+  from(rootProject.file("../LICENSE")) { rename { "BonView-LICENSE.txt" } }
+  from(rootProject.file("../Resources/Licenses"))
+  from(rootProject.file("../build/ffmpeg-android/FFmpeg")) { into("FFmpeg") }
+}
+tasks.named("preBuild") { dependsOn(buildNative, licenseAssets) }
 
 dependencies {
   val composeBom = platform("androidx.compose:compose-bom:2026.09.00")
@@ -84,4 +103,11 @@ dependencies {
   implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.11.0")
   implementation("androidx.core:core-ktx:1.19.1")
   implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.11.0")
+  // Ads (with UMP for consent), as in the iOS app.
+  implementation("com.google.android.gms:play-services-ads:25.5.0")
+  implementation("com.google.android.ump:user-messaging-platform:3.2.0")
+  // The ads SDK brings WorkManager 2.7, whose database R8 strips from a release build.
+  implementation("androidx.work:work-runtime:2.11.2")
+  // and Fragment 1.1, whose activity-result handling lint rejects (MainActivity asks for a permission).
+  implementation("androidx.fragment:fragment:1.9.1")
 }

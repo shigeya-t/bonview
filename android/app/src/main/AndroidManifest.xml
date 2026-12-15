@@ -32,6 +32,11 @@
       </intent-filter>
     </activity>
 
+    <!-- AdMob app ID: Google's test ID unless local.properties sets the real one (release builds). -->
+    <meta-data
+      android:name="com.google.android.gms.ads.APPLICATION_ID"
+      android:value="${admobAppId}" />
+
     <service
       android:name=".PlaybackService"
       android:exported="false"
