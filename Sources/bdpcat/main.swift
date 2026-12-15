@@ -2,6 +2,9 @@ import BonDriver
 import ChannelScan
 import Foundation
 import TSCore
+#if canImport(Android)
+import Android
+#endif
 
 // bdpcat — command-line BonDriver_Proxy / BonDriver_Tunnel client.
 //

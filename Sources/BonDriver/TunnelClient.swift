@@ -226,7 +226,7 @@ public final class TunnelClient: BonDriver, @unchecked Sendable {
                         let bits = try self.dword("GSig")
                         self.stateLock.lock(); self._signal = Float(bitPattern: bits); self.stateLock.unlock()
                     }
-                    if data.isEmpty || remain == 0 { usleep(20_000) }
+                    if data.isEmpty || remain == 0 { Thread.sleep(forTimeInterval: 0.02) }
                 } catch {
                     return
                 }

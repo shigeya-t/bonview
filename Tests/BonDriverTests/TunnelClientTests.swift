@@ -56,9 +56,9 @@ import Testing
         #expect(client.totalDeviceNum == 2)
 
         let deadline = Date().addingTimeInterval(3)
-        while received.count < 188 * 100 * 5 && Date() < deadline { usleep(10_000) }
+        while received.count < 188 * 100 * 5 && Date() < deadline { Thread.sleep(forTimeInterval: 0.01) }
         #expect(received.count == 188 * 100 * 5)
-        while client.signalLevel == 0 && Date() < deadline { usleep(10_000) }
+        while client.signalLevel == 0 && Date() < deadline { Thread.sleep(forTimeInterval: 0.01) }
         #expect(client.signalLevel == 31.5)
 
         client.release()
@@ -76,7 +76,7 @@ import Testing
         try client.openTuner()
         #expect(try client.setChannel(space: 0, channel: 0) == .tuned)
         server.stalled = true
-        usleep(200_000) // the pump is now waiting for a GetTsStream reply
+        Thread.sleep(forTimeInterval: 0.2) // the pump is now waiting for a GetTsStream reply
         let start = Date()
         client.release()
         // Not 20 s per command: the pump's read is cut and Close / Release time out quickly.

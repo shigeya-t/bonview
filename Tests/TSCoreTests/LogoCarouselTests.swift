@@ -119,6 +119,20 @@ enum CarouselBuilder {
         #expect(result.map(\.logo.logoID) == [7])
     }
 
+    @Test func inflateHuffmanCodedData() throws {
+        // Python: zlib.compress(b'BonView ' * 64, 9)
+        let z: [UInt8] = [0x78, 0xDA, 0x73, 0xCA, 0xCF, 0x0B, 0xCB, 0x4C, 0x2D, 0x57, 0x70, 0x1A, 0xA5,
+                          0x47, 0x24, 0x0D, 0x00, 0x01, 0xB9, 0xB6, 0x81]
+        let expected = Array(String(repeating: "BonView ", count: 64).utf8)
+        #expect(LogoCarouselAssembler.inflate(z) == expected)
+        // Output beyond the limit (a decompression bomb) is refused, not truncated.
+        #expect(LogoCarouselAssembler.inflate(z, maxOutput: 100) == nil)
+        // A stream cut short never reaches its end: refused.
+        #expect(LogoCarouselAssembler.inflate(Array(z.prefix(12))) == nil)
+        // Not deflate (compression method 15).
+        #expect(LogoCarouselAssembler.inflate([0x7F] + z.dropFirst()) == nil)
+    }
+
     @Test func collectorFindsTheCarouselThroughThePMT() throws {
         let content = CarouselBuilder.module(type: 5, logos: [(0x4A, [(4, 0x40F1, 211)], Self.png)])
         let esPID: UInt16 = 0x0779

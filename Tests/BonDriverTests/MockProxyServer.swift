@@ -1,4 +1,8 @@
+#if canImport(Darwin)
 import Darwin
+#elseif canImport(Android)
+import Android
+#endif
 import Foundation
 @testable import BonDriver
 
@@ -50,7 +54,7 @@ final class MockProxyServer: @unchecked Sendable {
     }
 
     func stop() {
-        Darwin.shutdown(listenFD, SHUT_RDWR)
+        Sys.shutdown(listenFD)
         close(listenFD)
     }
 
@@ -84,7 +88,7 @@ final class MockProxyServer: @unchecked Sendable {
                     pusher = Thread {
                         for _ in 0..<5 {
                             try? s.send(ProxyPacket.tsStream(signal: sig, data: chunk).encoded())
-                            usleep(5000)
+                            Thread.sleep(forTimeInterval: 0.005)
                         }
                     }
                     pusher?.start()

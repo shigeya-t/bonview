@@ -52,7 +52,7 @@ final class FakeDriver: BonDriver, @unchecked Sendable {
                     self.tsHandler?(data.subdata(in: i..<(i + n)))
                     i += n
                 }
-                usleep(100_000)
+                Thread.sleep(forTimeInterval: 0.1)
             }
         }
         return .tuned

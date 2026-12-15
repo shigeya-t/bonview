@@ -1,7 +1,15 @@
+#if canImport(Darwin)
 import Darwin
+#elseif canImport(Android)
+import Android
+#endif
 import Foundation
 
 public enum WakeOnLAN {
+    /// 255.255.255.255 (the same in either byte order; Bionic's INADDR_BROADCAST is a cast macro
+    /// Swift does not import).
+    private static let limitedBroadcast: in_addr_t = 0xFFFF_FFFF
+
     /// Send a magic packet (6×0xFF + 16×MAC) over UDP with SO_BROADCAST, like BonDriver_Proxy.
     ///
     /// IPv4 only (Wake-on-LAN is an IPv4 broadcast affair). The packet goes to `host` and also to
@@ -15,7 +23,7 @@ public enum WakeOnLAN {
         var hints = addrinfo()
         hints.ai_family = AF_INET
         hints.ai_socktype = SOCK_DGRAM
-        hints.ai_protocol = IPPROTO_UDP
+        hints.ai_protocol = Int32(IPPROTO_UDP)
         var res: UnsafeMutablePointer<addrinfo>?
         guard getaddrinfo(host, String(port), &hints, &res) == 0, let first = res else {
             throw BonDriverError.connectionFailed("magic packet: cannot resolve \(host)")
@@ -30,13 +38,15 @@ public enum WakeOnLAN {
             }
         }
         var broadcast = sockaddr_in()
+        #if canImport(Darwin)
         broadcast.sin_len = UInt8(MemoryLayout<sockaddr_in>.size)
+        #endif
         broadcast.sin_family = sa_family_t(AF_INET)
         broadcast.sin_port = port.bigEndian
-        broadcast.sin_addr.s_addr = INADDR_BROADCAST
-        if !targets.contains(where: { $0.sin_addr.s_addr == INADDR_BROADCAST }) { targets.append(broadcast) }
+        broadcast.sin_addr.s_addr = limitedBroadcast
+        if !targets.contains(where: { $0.sin_addr.s_addr == limitedBroadcast }) { targets.append(broadcast) }
 
-        let fd = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP)
+        let fd = socket(AF_INET, SOCK_DGRAM, Int32(IPPROTO_UDP))
         guard fd >= 0 else { throw BonDriverError.connectionFailed("magic packet: socket failed") }
         defer { close(fd) }
         var on: Int32 = 1
@@ -45,7 +55,7 @@ public enum WakeOnLAN {
         for var t in targets {
             let n = withUnsafePointer(to: &t) { p in
                 p.withMemoryRebound(to: sockaddr.self, capacity: 1) { sa in
-                    payload.withUnsafeBytes { sendto(fd, $0.baseAddress, $0.count, 0, sa, socklen_t(MemoryLayout<sockaddr_in>.size)) }
+                    payload.withUnsafeBytes { sendto(fd, $0.baseAddress!, $0.count, 0, sa, socklen_t(MemoryLayout<sockaddr_in>.size)) }
                 }
             }
             if n == payload.count { sent = true }
