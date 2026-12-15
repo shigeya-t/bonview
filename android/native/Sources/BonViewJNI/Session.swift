@@ -59,11 +59,18 @@ struct SessionState: Encodable {
         var isOneSeg: Bool
     }
     struct Event: Encodable {
+        struct Item: Encodable {
+            var heading: String
+            var text: String
+        }
+        var id: UInt16
         var title: String
         var text: String
         /// Unix seconds.
         var start: Double?
         var duration: Double?
+        var genre: UInt8?
+        var extended: [Item]
     }
     struct Status: Encodable {
         var bitrateMbps = 0.0
@@ -74,6 +81,8 @@ struct SessionState: Encodable {
         var videoCodec = ""
         var audioCodec = ""
         var dualMono = false
+        var packets = 0
+        var scrambledPackets = 0
     }
 
     var version: Int64 = 0
@@ -93,6 +102,18 @@ struct SessionState: Encodable {
     var status = Status()
     var videoWidth = 0
     var videoHeight = 0
+    /// Signal level from the server (dB), updated every second.
+    var signal: Float = 0
+    /// Grows when the caption or superimpose plane changed: fetch `captionsJSON` again.
+    var captionVersion = 0
+    /// The selected service has a caption stream.
+    var hasCaptions = false
+    /// Caption languages (ISO 639-2 codes) from the management data.
+    var captionLanguages: [String] = []
+    /// Grows when broadcaster logos arrived.
+    var logoVersion = 0
+    /// Some broadcaster logo is known (lists then keep space for them).
+    var hasLogos = false
     /// The latest (or running) channel scan.
     var scan: ScanState?
     /// The latest (or running) programme guide grab.
@@ -162,9 +183,15 @@ final class Session: @unchecked Sendable {
     var scannedChannels: [ScannedChannel] = []
     var visibleEntries: [String] = []
     private var timer: DispatchSourceTimer?
+    /// Broadcaster logos of all servers.
+    let logos: LogoFile
+    // Shown caption planes; `lock`.
+    private var caption = CaptionFrame()
+    private var superimpose = CaptionFrame()
 
     init(storage: String) {
         guide = GuideStore(directory: storage + "/EPG")
+        logos = LogoFile(path: storage + "/Logos.json")
         let player = self.player, passive = passiveEPG
         router.set { player.feed($0); passive.feed($0) }
         player.onServicesChanged = { [weak self] services in
@@ -176,6 +203,7 @@ final class Session: @unchecked Sendable {
             self?.update { s in
                 s.selectedService = sel?.serviceID
                 s.audioCount = sel?.audioStreams.count ?? 0
+                s.hasCaptions = sel?.caption != nil
                 if let sel, let ch = s.current { self?.lastServices["\(ch.space)-\(ch.index)"] = sel.serviceID }
             }
         }
@@ -189,8 +217,22 @@ final class Session: @unchecked Sendable {
             self?.update { s in
                 s.status = .init(bitrateMbps: st.bitrateMbps, errorPackets: st.errorPackets, continuityErrors: st.continuityErrors,
                                  scrambled: st.isScrambled, bufferedSeconds: st.bufferedSeconds, videoCodec: st.videoCodec,
-                                 audioCodec: st.audioCodec, dualMono: st.isDualMono)
+                                 audioCodec: st.audioCodec, dualMono: st.isDualMono, packets: st.packets,
+                                 scrambledPackets: st.scrambledPackets)
             }
+        }
+        player.onCaption = { [weak self] frame in
+            guard let self else { return }
+            self.lock.withLock { self.caption = frame }
+            self.update { $0.captionVersion += 1 }
+        }
+        player.onSuperimpose = { [weak self] frame in
+            guard let self else { return }
+            self.lock.withLock { self.superimpose = frame }
+            self.update { $0.captionVersion += 1 }
+        }
+        player.onCaptionLanguages = { [weak self] languages in
+            self?.update { $0.captionLanguages = languages.map(\.code) }
         }
         player.onVideoSizeChanged = { [weak self] size in
             self?.update { s in
@@ -206,7 +248,8 @@ final class Session: @unchecked Sendable {
     }
 
     private static func event(_ e: EventInfo) -> SessionState.Event {
-        .init(title: e.title, text: e.text, start: e.start?.timeIntervalSince1970, duration: e.duration)
+        .init(id: e.eventID, title: e.title, text: e.text, start: e.start?.timeIntervalSince1970, duration: e.duration,
+              genre: e.genre, extended: e.extended.map { .init(heading: $0.heading, text: $0.text) })
     }
 
     func update(_ body: (inout SessionState) -> Void) {
@@ -285,14 +328,24 @@ final class Session: @unchecked Sendable {
         scanner?.cancel()
         cancelEPGGrab()
         guide.save()
+        let logos = self.logos
+        guide.queue.async { logos.save() }
         if let d { driverQueue.async { d.release() } }
         player.stop()
+        lock.withLock {
+            caption = CaptionFrame()
+            superimpose = CaptionFrame()
+        }
         update { s in
             let error = s.error, failed = s.connection == "failed"
             let epgVersion = s.epgVersion, lastEnd = s.epgLastEnd
+            let captionVersion = s.captionVersion, logoVersion = s.logoVersion, hasLogos = s.hasLogos
             s = SessionState(version: s.version)
             s.epgVersion = epgVersion
             s.epgLastEnd = lastEnd
+            s.captionVersion = captionVersion + 1 // the planes were cleared
+            s.logoVersion = logoVersion
+            s.hasLogos = hasLogos
             if failed { s.connection = "failed"; s.error = error }
         }
     }
@@ -344,6 +397,20 @@ final class Session: @unchecked Sendable {
 
     func selectAudio(_ index: Int) {
         player.selectAudio(index: index)
+    }
+
+    func selectCaptionLanguage(_ index: Int) {
+        player.selectCaptionLanguage(index: index)
+    }
+
+    func setDualMono(_ mode: DualMonoMode) {
+        player.setDualMono(mode)
+    }
+
+    /// The caption and superimpose planes shown now, as JSON (`CaptionPayload`).
+    func captionsJSON() -> [UInt8]? {
+        let (c, s) = lock.withLock { (caption, superimpose) }
+        return (try? JSONEncoder().encode(CaptionPayload(caption: .init(c), superimpose: .init(s)))).map { Array($0) }
     }
 
     func setVolume(_ volume: Float, muted: Bool) {

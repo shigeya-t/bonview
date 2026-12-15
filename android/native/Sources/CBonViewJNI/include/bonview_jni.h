@@ -19,6 +19,13 @@ void bv_session_tune(int64_t session, int32_t space, int32_t channel, int32_t se
 void bv_session_select_service(int64_t session, int32_t service);
 void bv_session_select_audio(int64_t session, int32_t index);
 void bv_session_set_volume(int64_t session, float volume, bool muted);
+void bv_session_select_caption_language(int64_t session, int32_t index);
+/// 0 main + sub, 1 main, 2 sub (DualMonoMode).
+void bv_session_set_dual_mono(int64_t session, int32_t mode);
+/// The caption and superimpose planes shown now (JSON, malloc'd).
+char *bv_session_captions(int64_t session, size_t *length);
+/// PNG of a service's broadcaster logo (malloc'd), or NULL; onid < 0: any network.
+char *bv_session_logo(int64_t session, int32_t onid, int32_t sid, size_t *length);
 /// The session state as JSON if its version is newer than `since_version`, else NULL.
 char *bv_session_state(int64_t session, int64_t since_version, size_t *length);
 

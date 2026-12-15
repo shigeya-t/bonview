@@ -22,12 +22,13 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.VolumeOff
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
+import androidx.compose.material.icons.filled.ClosedCaption
+import androidx.compose.material.icons.filled.ClosedCaptionDisabled
 import androidx.compose.material.icons.filled.DateRange
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -39,6 +40,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -75,12 +79,18 @@ fun PlayerScreen(
   val localNetwork by model.localNetworkAllowed.collectAsState()
   val profiles by model.profiles.collectAsState()
   val muted by model.muted.collectAsState()
+  val captions by model.captions.collectAsState()
+  val showCaptions by model.showCaptions.collectAsState()
+  val captionStyle by model.captionStyle.collectAsState()
+  // Here, not in the portrait layout, so it survives a turn to landscape and back.
+  var panelTab by rememberSaveable { mutableIntStateOf(0) }
   val landscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
   FullScreen(landscape)
 
   if (landscape) {
     Box(Modifier.fillMaxSize().background(Color.Black)) {
       VideoSurface(model.session, Modifier.fillMaxSize())
+      CaptionLayer(captions, showCaptions, captionStyle, state.videoWidth, state.videoHeight, Modifier.fillMaxSize())
       VideoOverlay(state, model, localNetwork, onRequestLocalNetwork, Modifier.align(Alignment.Center))
     }
     return
@@ -102,6 +112,12 @@ fun PlayerScreen(
               contentDescription = if (muted) "消音を解除" else "消音",
             )
           }
+          IconButton(onClick = { model.setShowCaptions(!showCaptions) }) {
+            Icon(
+              if (showCaptions) Icons.Filled.ClosedCaption else Icons.Filled.ClosedCaptionDisabled,
+              contentDescription = if (showCaptions) "字幕を隠す" else "字幕を表示",
+            )
+          }
           IconButton(onClick = onGuide) { Icon(Icons.Filled.DateRange, contentDescription = "番組表") }
           IconButton(onClick = onSettings) { Icon(Icons.Filled.Settings, contentDescription = "設定") }
         },
@@ -111,6 +127,7 @@ fun PlayerScreen(
     Column(Modifier.padding(padding).fillMaxSize()) {
       Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).background(Color.Black)) {
         VideoSurface(model.session, Modifier.fillMaxSize())
+        CaptionLayer(captions, showCaptions, captionStyle, state.videoWidth, state.videoHeight, Modifier.fillMaxSize())
         VideoOverlay(state, model, localNetwork, onRequestLocalNetwork, Modifier.align(Alignment.Center))
       }
       if (profiles.isEmpty()) {
@@ -124,10 +141,9 @@ fun PlayerScreen(
         }
         return@Column
       }
-      ProgramInfo(state)
+      ProgramInfo(state, model)
       ServiceChips(state, model)
-      HorizontalDivider()
-      ChannelList(state, model, onScan, Modifier.weight(1f))
+      PlayerPanel(state, model, panelTab, { panelTab = it }, Modifier.weight(1f)) { ChannelList(state, model, onScan, it) }
     }
   }
 }
@@ -183,15 +199,23 @@ private fun VideoOverlay(
 
 /** The programme on air on the selected service. */
 @Composable
-private fun ProgramInfo(state: SessionState) {
+private fun ProgramInfo(state: SessionState, model: PlayerModel) {
   val present = state.present ?: return
   Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
     Text(present.title, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
-    timeRange(present)?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+      state.selectedService?.let { sid ->
+        val onid = model.entries.collectAsState().value.firstOrNull {
+          it.channel.space == state.current?.space && it.channel.channel == state.current.index && it.service.id == sid
+        }?.channel?.originalNetworkId
+        StationLogo(model, onid, sid, height = 14.dp)
+      }
+      eventTimeText(present)?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+    }
     state.following?.let { next ->
       Spacer(Modifier.height(4.dp))
       Text(
-        "次: " + listOfNotNull(timeRange(next), next.title).joinToString(" "),
+        "次: " + listOfNotNull(eventTimeText(next), next.title).joinToString(" "),
         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
         maxLines = 1, overflow = TextOverflow.Ellipsis,
       )
@@ -201,7 +225,8 @@ private fun ProgramInfo(state: SessionState) {
 
 private val jstFormat = SimpleDateFormat("H:mm", Locale.JAPAN).apply { timeZone = TimeZone.getTimeZone("Asia/Tokyo") }
 
-private fun timeRange(e: SessionState.Event): String? {
+/** "H:mm〜H:mm" in JST. */
+fun eventTimeText(e: SessionState.Event): String? {
   val start = e.start ?: return null
   val begin = jstFormat.format(Date((start * 1000).toLong()))
   val end = e.duration?.let { jstFormat.format(Date(((start + it) * 1000).toLong())) }
@@ -212,20 +237,13 @@ private fun timeRange(e: SessionState.Event): String? {
 @Composable
 private fun ServiceChips(state: SessionState, model: PlayerModel) {
   val services = state.services.filter { !it.isOneSeg }
-  if (services.size < 2 && state.audioCount < 2) return
+  if (services.size < 2) return
   Row(
     Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp),
     horizontalArrangement = Arrangement.spacedBy(8.dp),
   ) {
-    if (services.size >= 2) {
-      for (s in services) {
-        FilterChip(selected = s.id == state.selectedService, onClick = { model.selectService(s.id) }, label = { Text(s.name) })
-      }
-    }
-    if (state.audioCount >= 2) {
-      for (i in 0 until state.audioCount) {
-        FilterChip(selected = false, onClick = { model.selectAudio(i) }, label = { Text("音声${i + 1}") })
-      }
+    for (s in services) {
+      FilterChip(selected = s.id == state.selectedService, onClick = { model.selectService(s.id) }, label = { Text(s.name) })
     }
   }
 }
@@ -248,7 +266,7 @@ private fun ChannelList(state: SessionState, model: PlayerModel, onScan: () -> U
         item(key = e.id) {
           val selected = e.channel.space == state.current?.space && e.channel.channel == state.current.index &&
             e.service.id == state.selectedService
-          EntryRow(e, onAir[e.id], selected) { model.tune(e) }
+          EntryRow(e, onAir[e.id], selected, model) { model.tune(e) }
         }
       }
       return@LazyColumn
@@ -296,7 +314,7 @@ private fun SpaceHeader(name: String) {
 
 /** Number, station and the programme on air. */
 @Composable
-private fun EntryRow(e: ChannelEntry, program: GuideEvent?, selected: Boolean, onClick: () -> Unit) {
+private fun EntryRow(e: ChannelEntry, program: GuideEvent?, selected: Boolean, model: PlayerModel, onClick: () -> Unit) {
   val color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
   Row(
     Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 8.dp),
@@ -307,6 +325,8 @@ private fun EntryRow(e: ChannelEntry, program: GuideEvent?, selected: Boolean, o
       style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant,
       modifier = Modifier.width(44.dp),
     )
+    StationLogo(model, e.channel.originalNetworkId, e.service.id, height = 18.dp, reserveSpace = true)
+    Spacer(Modifier.width(10.dp))
     Column(Modifier.weight(1f)) {
       Text(
         e.service.displayName, color = color, fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,

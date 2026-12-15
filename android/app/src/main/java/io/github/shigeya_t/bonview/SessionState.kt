@@ -27,14 +27,34 @@ data class SessionState(
   val epgVersion: Int = 0,
   /** End of the last programme in the guide (Unix seconds). */
   val epgLastEnd: Double? = null,
+  /** Signal level from the server (dB). */
+  val signal: Double = 0.0,
+  /** Grows when the caption planes changed: fetch them again. */
+  val captionVersion: Int = 0,
+  /** The selected service has a caption stream. */
+  val hasCaptions: Boolean = false,
+  /** Caption languages (ISO 639-2). */
+  val captionLanguages: List<String> = emptyList(),
+  /** Grows when broadcaster logos arrived. */
+  val logoVersion: Int = 0,
+  /** Some broadcaster logo is known: lists keep space for them. */
+  val hasLogos: Boolean = false,
 ) {
   enum class Connection { IDLE, CONNECTING, CONNECTED, FAILED }
 
   data class Space(val index: Int, val name: String, val channels: List<Channel>)
   data class Channel(val space: Int, val index: Int, val name: String)
   data class Service(val id: Int, val name: String, val hasVideo: Boolean, val isOneSeg: Boolean)
-  /** `start`: Unix seconds. */
-  data class Event(val title: String, val text: String, val start: Double?, val duration: Double?)
+  /** `start`: Unix seconds; `extended`: heading → text. */
+  data class Event(
+    val id: Int,
+    val title: String,
+    val text: String,
+    val start: Double?,
+    val duration: Double?,
+    val genre: Int? = null,
+    val extended: List<Pair<String, String>> = emptyList(),
+  )
   data class Status(
     val bitrateMbps: Double = 0.0,
     val errorPackets: Int = 0,
@@ -44,6 +64,8 @@ data class SessionState(
     val videoCodec: String = "",
     val audioCodec: String = "",
     val dualMono: Boolean = false,
+    val packets: Long = 0,
+    val scrambledPackets: Long = 0,
   )
 
   data class Scan(
@@ -102,7 +124,7 @@ data class SessionState(
           Status(
             it.optDouble("bitrateMbps"), it.optInt("errorPackets"), it.optInt("continuityErrors"),
             it.optBoolean("scrambled"), it.optDouble("bufferedSeconds"), it.optString("videoCodec"),
-            it.optString("audioCodec"), it.optBoolean("dualMono"),
+            it.optString("audioCodec"), it.optBoolean("dualMono"), it.optLong("packets"), it.optLong("scrambledPackets"),
           )
         } ?: Status(),
         videoWidth = o.optInt("videoWidth"),
@@ -122,15 +144,23 @@ data class SessionState(
         },
         epgVersion = o.optInt("epgVersion"),
         epgLastEnd = if (o.has("epgLastEnd") && !o.isNull("epgLastEnd")) o.getDouble("epgLastEnd") else null,
+        signal = o.optDouble("signal", 0.0),
+        captionVersion = o.optInt("captionVersion"),
+        hasCaptions = o.optBoolean("hasCaptions"),
+        captionLanguages = o.optJSONArray("captionLanguages").let { a -> if (a == null) emptyList() else (0 until a.length()).map { a.getString(it) } },
+        logoVersion = o.optInt("logoVersion"),
+        hasLogos = o.optBoolean("hasLogos"),
       )
     }
 
     private fun channel(o: JSONObject) = Channel(o.getInt("space"), o.getInt("index"), o.getString("name"))
 
     private fun event(o: JSONObject) = Event(
-      o.optString("title"), o.optString("text"),
+      o.optInt("id"), o.optString("title"), o.optString("text"),
       if (o.has("start") && !o.isNull("start")) o.getDouble("start") else null,
       if (o.has("duration") && !o.isNull("duration")) o.getDouble("duration") else null,
+      if (o.has("genre") && !o.isNull("genre")) o.getInt("genre") else null,
+      o.optJSONArray("extended").objects().map { it.optString("heading") to it.optString("text") },
     )
   }
 }

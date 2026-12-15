@@ -20,6 +20,13 @@ object NativeCore {
   @JvmStatic external fun selectService(session: Long, service: Int)
   @JvmStatic external fun selectAudio(session: Long, index: Int)
   @JvmStatic external fun setVolume(session: Long, volume: Float, muted: Boolean)
+  @JvmStatic external fun selectCaptionLanguage(session: Long, index: Int)
+  /** 0 main + sub, 1 main, 2 sub. */
+  @JvmStatic external fun setDualMono(session: Long, mode: Int)
+  /** The caption and superimpose planes shown now (Media.swift `CaptionPayload`). */
+  @JvmStatic external fun captions(session: Long): ByteArray?
+  /** PNG of a service's broadcaster logo; `onid` < 0: any network. */
+  @JvmStatic external fun logo(session: Long, onid: Int, sid: Int): ByteArray?
   /** The state as JSON if newer than `sinceVersion`, else null. */
   @JvmStatic external fun state(session: Long, sinceVersion: Long): ByteArray?
   /** Channel scan of these tuning spaces; progress and result in the state's `scan`. */

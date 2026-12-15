@@ -8,6 +8,7 @@ trying BonView with scripts/mock_bdp_server.py without a tuner. --schedule-days 
 schedule (programme guide) with sample programmes. With --captions it also adds an
 ARIB caption stream (component_tag 0x30) with a numbered line every two seconds — positioned like
 a broadcast (960×540 plane), with colour, ruby and a DRCS glyph — plus a superimpose (0x38).
+With --logo N the SDT names broadcaster logo N and a CDT (PID 0x29) carries a 64×36 logo image.
 
     scripts/make_demo_ts.py out.ts --sid 1024 --name "デモテレビ" \\
         --title "ニュース" --text "番組の説明" --next "天気予報" --start 2026-11-13T19:00 --minutes 60
@@ -17,6 +18,7 @@ import datetime as dt
 import subprocess
 import tempfile
 import unicodedata
+import zlib
 
 TS = 188
 
@@ -77,13 +79,45 @@ def dur_bcd(minutes: int) -> bytes:
     return bytes([bcd(minutes // 60), bcd(minutes % 60), 0])
 
 
-def sdt(tsid: int, onid: int, sid: int, name: str) -> bytes:
+LOGO_DOWNLOAD_ID = 0x0001
+
+
+def sdt(tsid: int, onid: int, sid: int, name: str, logo: int = 0) -> bytes:
     prov = arib("BonView")
     nm = arib(name)
     desc = bytes([0x48, 3 + len(prov) + len(nm), 0x01, len(prov)]) + prov + bytes([len(nm)]) + nm
+    if logo:  # logo_transmission_descriptor, type 1: logo_id, version, download_data_id
+        desc += bytes([0xCF, 7, 0x01, 0xFE | (logo >> 8), logo & 0xFF, 0xF0, 0x01]) + LOGO_DOWNLOAD_ID.to_bytes(2, "big")
     svc = sid.to_bytes(2, "big") + bytes([0xFD, 0x80 | (len(desc) >> 8), len(desc) & 0xFF]) + desc
     body = onid.to_bytes(2, "big") + b"\xFF" + svc
     return section(0x42, tsid, body)
+
+
+def logo_png(logo: int) -> bytes:
+    """64×36 indexed PNG without PLTE, as broadcast: indices into the ARIB common fixed CLUT."""
+    w, h = 64, 36
+    a, b = [(1, 7), (4, 3), (2, 5), (6, 1)][(logo - 1) % 4]  # two CLUT colours per logo
+    rows = b""
+    for y in range(h):
+        row = bytearray()
+        for x in range(w):
+            inner = 6 <= x < w - 6 and 5 <= y < h - 5
+            row.append(b if inner and (x // 4 + y // 4 + logo) % 3 == 0 else (a if inner else 7))
+        rows += b"\0" + bytes(row)
+
+    def chunk(t: bytes, d: bytes) -> bytes:
+        return len(d).to_bytes(4, "big") + t + d + (zlib.crc32(t + d) & 0xFFFFFFFF).to_bytes(4, "big")
+    ihdr = w.to_bytes(4, "big") + h.to_bytes(4, "big") + bytes([8, 3, 0, 0, 0])
+    return (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", ihdr) + chunk(b"IDAT", zlib.compress(rows, 9))
+            + chunk(b"tEXt", b"Comment\0BonView demo logo") + chunk(b"IEND", b""))
+
+
+def cdt(onid: int, logo: int) -> bytes:
+    """Common data table with one logo (data_type 1), logo_type 5 (64×36 HD)."""
+    png = logo_png(logo)
+    data = bytes([0x05, 0xFE | (logo >> 8), logo & 0xFF, 0xF0, 0x01]) + len(png).to_bytes(2, "big") + png
+    body = onid.to_bytes(2, "big") + bytes([0x01, 0xF0, 0x00]) + data
+    return section(0xC8, LOGO_DOWNLOAD_ID, body)
 
 
 def eit(tsid: int, onid: int, sid: int, number: int, event_id: int, start: dt.datetime, minutes: int, title: str, text: str) -> bytes:
@@ -304,6 +338,7 @@ def main():
     ap.add_argument("--pattern", default="testsrc2", help="ffmpeg lavfi video source (testsrc2, smptehdbars, mandelbrot…)")
     ap.add_argument("--tone", type=int, default=440)
     ap.add_argument("--captions", action="store_true", help="add an ARIB caption stream (PID 0x130)")
+    ap.add_argument("--logo", type=int, default=0, help="broadcaster logo ID (1–511) to send in the SDT and a CDT")
     ap.add_argument("--schedule-days", type=int, default=0, help="add EIT schedule (table 0x50) for this many days (≤ 4)")
     a = ap.parse_args()
     tsid = a.tsid if a.tsid is not None else a.sid
@@ -354,13 +389,15 @@ def main():
         if i % every == 0:
             now = start + dt.timedelta(minutes=a.minutes // 3, seconds=a.seconds * i / n)
             tables = [
-                (0x11, sdt(tsid, a.onid, a.sid, a.name)),
+                (0x11, sdt(tsid, a.onid, a.sid, a.name, a.logo)),
                 (0x12, eit(tsid, a.onid, a.sid, 0, 1, start, a.minutes, a.title, a.text)),
                 (0x12, eit(tsid, a.onid, a.sid, 1, 2, end, 30, a.next, "")),
                 (0x14, tot(now)),
             ]
             if a.key:
                 tables.append((0x10, nit(tsid, a.onid, a.sid, a.key, a.name)))
+            if a.logo and tick % 4 == 0:
+                tables.append((0x29, cdt(a.onid, a.logo)))
             if schedule:  # a few schedule sections per tick, round robin
                 for k in range(4):
                     tables.append((0x12, schedule[(tick * 4 + k) % len(schedule)]))

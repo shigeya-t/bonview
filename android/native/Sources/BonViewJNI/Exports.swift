@@ -67,6 +67,30 @@ public func bv_session_select_audio(_ handle: Int64, _ index: Int32) {
     session(handle)?.selectAudio(max(0, Int(index)))
 }
 
+@_cdecl("bv_session_select_caption_language")
+public func bv_session_select_caption_language(_ handle: Int64, _ index: Int32) {
+    session(handle)?.selectCaptionLanguage(max(0, Int(index)))
+}
+
+@_cdecl("bv_session_set_dual_mono")
+public func bv_session_set_dual_mono(_ handle: Int64, _ mode: Int32) {
+    session(handle)?.setDualMono(DualMonoMode(rawValue: mode) ?? .both)
+}
+
+@_cdecl("bv_session_captions")
+public func bv_session_captions(_ handle: Int64, _ length: UnsafeMutablePointer<Int>?) -> UnsafeMutablePointer<CChar>? {
+    mallocCopy(session(handle)?.captionsJSON(), length)
+}
+
+/// The PNG of a service's broadcaster logo; `onid` < 0: any network.
+@_cdecl("bv_session_logo")
+public func bv_session_logo(_ handle: Int64, _ onid: Int32, _ sid: Int32,
+                            _ length: UnsafeMutablePointer<Int>?) -> UnsafeMutablePointer<CChar>? {
+    guard (0...0xFFFF).contains(sid), onid <= 0xFFFF else { return nil }
+    let network: UInt16? = onid >= 0 ? UInt16(onid) : nil
+    return mallocCopy(session(handle)?.logos.png(originalNetworkID: network, serviceID: UInt16(sid)), length)
+}
+
 @_cdecl("bv_session_set_volume")
 public func bv_session_set_volume(_ handle: Int64, _ volume: Float, _ muted: Bool) {
     session(handle)?.setVolume(min(max(volume, 0), 1), muted: muted)
