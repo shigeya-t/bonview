@@ -49,6 +49,9 @@ void bv_session_gl_reset(int64_t session);
 /// GL thread: draws the picture due now into a `width` × `height` surface.
 void bv_session_gl_draw(int64_t session, int32_t width, int32_t height);
 /// The FFmpeg release in use (static string).
+/// A BonDriver_Proxy.ini / .conf or BonDriver_Tunnel ini: {text, fileName} → {kind, proxy | tunnel} or {error}
+/// (JSON, malloc'd).
+char *bv_parse_server_config(const char *json, size_t length, size_t *out_length);
 const char *bv_ffmpeg_version(void);
 
 // ---- The renderer (C, OpenGL ES 3.0). One per GL context; GL thread only.

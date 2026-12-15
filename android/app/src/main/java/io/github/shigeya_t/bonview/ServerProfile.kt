@@ -18,6 +18,10 @@ data class ServerProfile(
   val channelLock: Int = 0,
   /** Proxy only: ask a HaijinW BonDriverProxyEx to descramble. */
   val requestB25: Boolean = true,
+  /** Seconds to wait for the connection (1–120). */
+  val connectTimeout: Int = 5,
+  /** Tunnel only: seconds before a stalled connection is re-established (1–120). */
+  val sendRecvTimeout: Int = 5,
 ) {
   enum class Kind(val label: String, val defaultPort: Int) {
     PROXY("BonDriverProxy(Ex)", 1192),
@@ -39,6 +43,7 @@ data class ServerProfile(
           put("bonDriver", bonDriver.trim())
           put("channelLock", channelLock)
           put("requestB25", requestB25)
+          put("connectTimeout", connectTimeout)
         })
       }
       Kind.TUNNEL -> {
@@ -48,6 +53,8 @@ data class ServerProfile(
           put("address", address.trim())
           put("port", port)
           put("origin", bonDriver.trim())
+          put("connectTimeout", connectTimeout)
+          put("sendRecvTimeout", sendRecvTimeout)
         })
       }
     }
@@ -63,6 +70,8 @@ data class ServerProfile(
     put("bonDriver", bonDriver)
     put("channelLock", channelLock)
     put("requestB25", requestB25)
+    put("connectTimeout", connectTimeout)
+    put("sendRecvTimeout", sendRecvTimeout)
   }
 
   companion object {
@@ -77,7 +86,45 @@ data class ServerProfile(
         bonDriver = o.optString("bonDriver"),
         channelLock = o.optInt("channelLock", 0),
         requestB25 = o.optBoolean("requestB25", true),
+        connectTimeout = o.optInt("connectTimeout", 5).coerceIn(TIMEOUTS),
+        sendRecvTimeout = o.optInt("sendRecvTimeout", 5).coerceIn(TIMEOUTS),
       )
+    }
+
+    /** The range of the timeout settings, in seconds (as in the Apple apps). */
+    val TIMEOUTS = 1..120
+
+    /**
+     * A server from a BonDriver_Proxy.ini / .conf (BonDriverProxy(Ex)) or a BonDriver_*.ini of
+     * BonDriver_Tunnel, named after the file; read by the native code as in the Apple apps.
+     */
+    fun fromConfigFile(text: String, fileName: String): Result<ServerProfile> {
+      val request = JSONObject().put("text", text).put("fileName", fileName).toString().toByteArray(Charsets.UTF_8)
+      val o = NativeCore.parseServerConfig(request)?.let { JSONObject(String(it, Charsets.UTF_8)) }
+        ?: return Result.failure(IllegalArgumentException("設定ファイルを読めません"))
+      o.optStringOrNull("error")?.let { return Result.failure(IllegalArgumentException(it)) }
+      val name = fileName.substringBeforeLast('.').ifEmpty { fileName }
+      val proxy = o.optJSONObject("proxy")
+      val tunnel = o.optJSONObject("tunnel")
+      return when {
+        proxy != null -> Result.success(
+          ServerProfile(
+            name = name, kind = Kind.PROXY, address = proxy.optString("address"),
+            port = proxy.optInt("port", Kind.PROXY.defaultPort), bonDriver = proxy.optString("bonDriver"),
+            channelLock = proxy.optInt("channelLock", 0), requestB25 = proxy.optBoolean("requestB25", true),
+            connectTimeout = proxy.optInt("connectTimeout", 5).coerceIn(TIMEOUTS),
+          ),
+        )
+        tunnel != null -> Result.success(
+          ServerProfile(
+            name = name, kind = Kind.TUNNEL, address = tunnel.optString("address"),
+            port = tunnel.optInt("port", Kind.TUNNEL.defaultPort), bonDriver = tunnel.optString("origin"),
+            connectTimeout = tunnel.optInt("connectTimeout", 5).coerceIn(TIMEOUTS),
+            sendRecvTimeout = tunnel.optInt("sendRecvTimeout", 5).coerceIn(TIMEOUTS),
+          ),
+        )
+        else -> Result.failure(IllegalArgumentException("設定ファイルを読めません"))
+      }
     }
   }
 }
@@ -113,9 +160,22 @@ class Settings(context: Context) {
     prefs.edit().putString("lastChannel.$profileId", listOfNotNull(space, channel, service).joinToString("-")).apply()
   }
 
+  /** The service last watched on a physical channel ("<space>-<ch>"), as the Apple apps' `lastServices.<id>`. */
+  fun lastService(profileId: String, space: Int, channel: Int): Int? =
+    lastServices(profileId).optInt("$space-$channel", -1).takeIf { it >= 0 }
+
+  fun setLastService(profileId: String, space: Int, channel: Int, service: Int) {
+    val all = lastServices(profileId)
+    if (all.optInt("$space-$channel", -1) == service) return
+    prefs.edit().putString("lastServices.$profileId", all.put("$space-$channel", service).toString()).apply()
+  }
+
+  private fun lastServices(profileId: String): JSONObject =
+    runCatching { JSONObject(prefs.getString("lastServices.$profileId", null) ?: "{}") }.getOrDefault(JSONObject())
+
   fun removeData(profileId: String) {
     prefs.edit().apply {
-      for (key in listOf("lastChannel", "scan", "channelOrder", "hiddenChannels", "knownChannels", "epgLastGrab")) {
+      for (key in listOf("lastChannel", "lastServices", "scan", "channelOrder", "hiddenChannels", "knownChannels", "epgLastGrab")) {
         remove("$key.$profileId")
       }
     }.apply()

@@ -22,6 +22,14 @@ import Testing
         #expect(cfg.requestB25 && cfg.bonDriver == "PT-T")
     }
 
+    @Test func tunnelConfigDecodesWithoutTimeouts() throws {
+        // What the Android app sent before it had the timeout settings.
+        let old = try JSONDecoder().decode(TunnelConfig.self, from: Data(#"{"address":"192.168.0.10","port":1193,"origin":"PT-T"}"#.utf8))
+        #expect(old == TunnelConfig(address: "192.168.0.10", port: 1193, origin: "PT-T"))
+        let cfg = TunnelConfig(address: "192.168.0.10", port: 1194, origin: "PT3-S", connectTimeout: 9, sendRecvTimeout: 30)
+        #expect(try JSONDecoder().decode(TunnelConfig.self, from: JSONEncoder().encode(cfg)) == cfg)
+    }
+
     @Test func iniValues() throws {
         let v = INIValues.parse("""
         [OPTION]

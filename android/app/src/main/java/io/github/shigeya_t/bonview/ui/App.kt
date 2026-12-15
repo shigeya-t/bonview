@@ -73,6 +73,7 @@ fun App(
             ads,
             onBack = { screen = Screen.Player },
             onEdit = { screen = Screen.EditServer(it, isNew = false) },
+            onImported = { screen = Screen.EditServer(it, isNew = true) },
             onAdd = { screen = Screen.EditServer(ServerProfile(), isNew = true) },
             onScan = { screen = Screen.Scan },
             onEditChannels = { screen = Screen.EditChannels },

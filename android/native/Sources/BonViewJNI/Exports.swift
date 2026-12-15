@@ -182,6 +182,14 @@ public func bv_session_gl_draw(_ handle: Int64, _ width: Int32, _ height: Int32)
     session(handle)?.glDraw(width: width, height: height)
 }
 
+/// A server settings file (`{text, fileName}` JSON) read as `ServerConfigFile.Result` JSON.
+@_cdecl("bv_parse_server_config")
+public func bv_parse_server_config(_ json: UnsafePointer<CChar>?, _ length: Int,
+                                   _ outLength: UnsafeMutablePointer<Int>?) -> UnsafeMutablePointer<CChar>? {
+    guard let json = bytes(json, length) else { return nil }
+    return mallocCopy(ServerConfigFile.parse(json), outLength)
+}
+
 @_cdecl("bv_ffmpeg_version")
 public func bv_ffmpeg_version() -> UnsafePointer<CChar>? {
     tv_ffmpeg_version()

@@ -31,17 +31,25 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.VolumeOff
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.ClosedCaption
 import androidx.compose.material.icons.filled.ClosedCaptionDisabled
 import androidx.compose.material.icons.filled.DateRange
+import androidx.compose.material.icons.filled.Dns
 import androidx.compose.material.icons.filled.Fullscreen
 import androidx.compose.material.icons.filled.FullscreenExit
+import androidx.compose.material.icons.filled.LinkOff
 import androidx.compose.material.icons.filled.PictureInPictureAlt
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Stop
+import androidx.compose.material.icons.filled.UnfoldMore
 import androidx.compose.material3.Button
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -271,6 +279,7 @@ fun PlayerScreen(
       }
       ProgramInfo(state, model)
       ServiceChips(state, model)
+      ServerBar(state, model, onSettings)
       PlayerPanel(state, model, panelTab, { panelTab = it }, Modifier.weight(1f)) { ChannelList(state, model, onScan, it) }
       // The ad: at the bottom of the portrait layout only, never over the picture in full screen.
       banner()
@@ -515,6 +524,67 @@ private fun EntryRow(e: ChannelEntry, program: GuideEvent?, selected: Boolean, m
           maxLines = 1, overflow = TextOverflow.Ellipsis,
         )
       }
+    }
+  }
+}
+
+/** The server being watched, with a menu to switch servers, disconnect / reconnect and open the settings (iOS: ServerBar). */
+@Composable
+private fun ServerBar(state: SessionState, model: PlayerModel, onSettings: () -> Unit) {
+  val profiles by model.profiles.collectAsState()
+  val currentId by model.currentProfileId.collectAsState()
+  val stopped by model.stopped.collectAsState()
+  var open by remember { mutableStateOf(false) }
+  val (color, text) = when (state.connection) {
+    Connection.CONNECTED -> Color(0xFF34C759) to "接続済み"
+    Connection.CONNECTING -> Color(0xFFFF9500) to "接続中…"
+    Connection.FAILED -> MaterialTheme.colorScheme.error to "接続エラー"
+    Connection.IDLE -> Color.Gray to if (stopped) "停止中" else "未接続"
+  }
+  Box {
+    Row(
+      Modifier.fillMaxWidth().clickable { open = true }.padding(horizontal = 16.dp, vertical = 6.dp),
+      verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+      Icon(Icons.Filled.Dns, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(20.dp))
+      Text(
+        profiles.firstOrNull { it.id == currentId }?.displayName ?: "サーバー未登録",
+        style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis,
+        modifier = Modifier.weight(1f, fill = false),
+      )
+      Icon(Icons.Filled.UnfoldMore, contentDescription = "サーバーを切り替え", tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(18.dp))
+      Spacer(Modifier.weight(1f))
+      Box(Modifier.size(8.dp).background(color, CircleShape))
+      Text(text, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+    }
+    DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+      Text(
+        "サーバーを切り替え", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+      )
+      for (p in profiles) {
+        DropdownMenuItem(
+          text = { Text(p.displayName) },
+          leadingIcon = { if (p.id == currentId) Icon(Icons.Filled.Check, contentDescription = "選択中") else Spacer(Modifier.size(24.dp)) },
+          onClick = { open = false; model.switchServer(p.id) },
+        )
+      }
+      HorizontalDivider()
+      if (state.connection == Connection.CONNECTED || state.connection == Connection.CONNECTING) {
+        DropdownMenuItem(
+          text = { Text("切断") }, leadingIcon = { Icon(Icons.Filled.LinkOff, contentDescription = null) },
+          onClick = { open = false; model.stopPlayback(byUser = true) },
+        )
+      } else {
+        DropdownMenuItem(
+          text = { Text("再接続") }, leadingIcon = { Icon(Icons.Filled.Refresh, contentDescription = null) },
+          onClick = { open = false; currentId?.let(model::switchServer) },
+        )
+      }
+      DropdownMenuItem(
+        text = { Text("サーバーの設定…") }, leadingIcon = { Icon(Icons.Filled.Settings, contentDescription = null) },
+        onClick = { open = false; onSettings() },
+      )
     }
   }
 }

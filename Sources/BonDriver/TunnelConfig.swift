@@ -25,6 +25,21 @@ public struct TunnelConfig: Codable, Hashable, Sendable {
         self.sendRecvTimeout = sendRecvTimeout
     }
 
+    private enum CodingKeys: String, CodingKey {
+        case address, port, origin, connectTimeout, sendRecvTimeout
+    }
+
+    /// Missing timeouts take their defaults, as `ProxyConfig` does: the Android app sent none
+    /// before it had the setting.
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.init(address: try c.decode(String.self, forKey: .address),
+                  port: try c.decode(UInt16.self, forKey: .port),
+                  origin: try c.decode(String.self, forKey: .origin),
+                  connectTimeout: try c.decodeIfPresent(Int.self, forKey: .connectTimeout) ?? 5,
+                  sendRecvTimeout: try c.decodeIfPresent(Int.self, forKey: .sendRecvTimeout) ?? 5)
+    }
+
     /// Accepts `PT3-T`, `BonDriver_PT3-T` or `BonDriver_PT3-T.dll` and returns `PT3-T`.
     public static func normalizeOrigin(_ s: String) -> String {
         var o = s.trimmingWhitespace()
