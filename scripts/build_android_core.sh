@@ -66,7 +66,7 @@ TESTS="CoreSupportTests BonDriverTests TSCoreTests ChannelScanTests PlaybackCore
 ffmpeg_dir="$PWD/build/ffmpeg-android/$abi"
 pkg=.build/android-tests
 rm -rf "$pkg"; mkdir -p "$pkg/Sources" "$pkg/Tests"
-for d in CoreSupport BonDriver TSCore ChannelScan CZlib CFFmpeg PlaybackCore; do ln -s "../../../Sources/$d" "$pkg/Sources/$d"; done
+for d in CoreSupport BonDriver TSCore ChannelScan CZlib CAAudio CFFmpeg PlaybackCore; do ln -s "../../../Sources/$d" "$pkg/Sources/$d"; done
 for d in $TESTS; do ln -s "../../../Tests/$d" "$pkg/Tests/$d"; done
 cat > "$pkg/Package.swift" <<EOF
 // swift-tools-version:6.0
@@ -80,7 +80,8 @@ let package = Package(name: "BonViewCoreTests", targets: [
     .target(name: "ChannelScan", dependencies: ["BonDriver", "TSCore", "CoreSupport"]),
     .target(name: "CFFmpeg", cSettings: [.unsafeFlags(["-I$ffmpeg_dir/include"])],
             linkerSettings: [.unsafeFlags(["-L$ffmpeg_dir/lib", "-lavcodec", "-lavutil", "-lavfilter", "-lswresample", "-lswscale"])]),
-    .target(name: "PlaybackCore", dependencies: ["CFFmpeg"]),
+    .systemLibrary(name: "CAAudio", path: "Sources/CAAudio"),
+    .target(name: "PlaybackCore", dependencies: ["CFFmpeg", "CoreSupport", "TSCore", "CAAudio"]),
     .testTarget(name: "CoreSupportTests", dependencies: ["CoreSupport"]),
     .testTarget(name: "BonDriverTests", dependencies: ["BonDriver"]),
     .testTarget(name: "TSCoreTests", dependencies: ["TSCore"]),

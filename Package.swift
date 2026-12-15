@@ -66,10 +66,15 @@ let package = Package(
         .systemLibrary(name: "CZlib", path: "Sources/CZlib"),
         // MPEG-2 TS demux, PSI/SI tables and ARIB STD-B24 strings.
         .target(name: "TSCore", dependencies: ["CZlib", "CoreSupport"]),
-        // Decoding shared with Android: the Swift side of CFFmpeg (pictures are CVPixelBuffers on Apple
-        // platforms, I420 VideoFrames on Android) and PTS unwrapping.
-        .target(name: "PlaybackCore", dependencies: ["CFFmpeg"]),
-        // Apple playback: TSPlayer and A/V presentation (AVSampleBufferRenderSynchronizer).
+        // Decoding and the player pipeline, shared with Android: the Swift side of CFFmpeg (pictures are
+        // CVPixelBuffers on Apple platforms, I420 VideoFrames on Android), MediaPipeline (TS → demux →
+        // decode → a MediaPresenter) and AudioClockPresenter (Android's presenter).
+        // AAudio, the audio output of the Android player.
+        .systemLibrary(name: "CAAudio", path: "Sources/CAAudio"),
+        .target(name: "PlaybackCore", dependencies: [
+            "CFFmpeg", "CoreSupport", "TSCore", .target(name: "CAAudio", condition: .when(platforms: [.android])),
+        ]),
+        // Apple playback: TSPlayer (MediaPipeline + AVPresenter, AVSampleBufferRenderSynchronizer).
         .target(name: "MediaCore", dependencies: ["CFFmpeg", "PlaybackCore", "TSCore"]),
         // Channel scan (tune every channel, collect TSID/services from PAT/PMT/SDT).
         .target(name: "ChannelScan", dependencies: ["BonDriver", "TSCore", "CoreSupport"]),
