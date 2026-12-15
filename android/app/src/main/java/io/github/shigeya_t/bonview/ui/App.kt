@@ -117,12 +117,13 @@ fun App(
 /** The PiP window: the picture and the captions. */
 @Composable
 private fun PictureInPictureContent(model: PlayerModel) {
-  val state by model.state.collectAsState()
+  val videoWidth by model.stateOf { it.videoWidth }
+  val videoHeight by model.stateOf { it.videoHeight }
   val captions by model.captions.collectAsState()
   val showCaptions by model.showCaptions.collectAsState()
   val captionStyle by model.captionStyle.collectAsState()
   Box(Modifier.fillMaxSize().background(Color.Black)) {
     VideoSurface(model.session, Modifier.fillMaxSize())
-    CaptionLayer(captions, showCaptions, captionStyle, state.videoWidth, state.videoHeight, Modifier.fillMaxSize())
+    CaptionLayer(captions, showCaptions, captionStyle, videoWidth, videoHeight, Modifier.fillMaxSize())
   }
 }
