@@ -17,11 +17,8 @@ public struct ScannedService: Codable, Hashable, Sendable, Identifiable {
     public var id: UInt16 { serviceID }
     public var displayName: String { name.isEmpty ? "サービス \(serviceID)" : name }
 
-    /// Digital TV (0x01), temporary/promotional video (0xA5, 0xAD) and radio (0x02), excluding one-seg.
-    /// Data broadcasting (0xC0) and engineering services are hidden from the channel list.
-    public var isViewable: Bool {
-        !isOneSeg && [0x01, 0x02, 0xA5, 0xAD].contains(serviceType)
-    }
+    /// Hidden from the channel list otherwise (data broadcasting, engineering services, one-seg).
+    public var isViewable: Bool { ServiceInfo.isViewable(serviceType: serviceType, isOneSeg: isOneSeg) }
 
     public init(serviceID: UInt16, name: String, serviceType: UInt8, isOneSeg: Bool) {
         self.serviceID = serviceID

@@ -259,7 +259,8 @@ fun eventTimeText(e: SessionState.Event): String? {
 /** Services on this physical channel (sub-channels), when there is more than one. */
 @Composable
 private fun ServiceChips(state: SessionState, model: PlayerModel) {
-  val services = state.services.filter { !it.isOneSeg }
+  // TV and radio services only (as in the channel list), plus whatever is selected.
+  val services = state.services.filter { it.isViewable || it.id == state.selectedService }
   if (services.size < 2) return
   Row(
     Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp),

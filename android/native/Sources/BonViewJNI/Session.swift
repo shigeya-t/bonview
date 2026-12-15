@@ -57,6 +57,8 @@ struct SessionState: Encodable {
         var name: String
         var hasVideo: Bool
         var isOneSeg: Bool
+        /// Offered as a service button (TV / radio, not one-seg, data or unnamed engineering services).
+        var isViewable: Bool
     }
     struct Event: Encodable {
         struct Item: Encodable {
@@ -196,7 +198,8 @@ final class Session: @unchecked Sendable {
         router.set { player.feed($0); passive.feed($0) }
         player.onServicesChanged = { [weak self] services in
             self?.update { s in
-                s.services = services.map { .init(id: $0.serviceID, name: $0.displayName, hasVideo: $0.hasVideo, isOneSeg: $0.isOneSeg) }
+                s.services = services.map { .init(id: $0.serviceID, name: $0.displayName, hasVideo: $0.hasVideo, isOneSeg: $0.isOneSeg,
+                                               isViewable: $0.isViewable) }
             }
         }
         player.onSelectionChanged = { [weak self] sel in

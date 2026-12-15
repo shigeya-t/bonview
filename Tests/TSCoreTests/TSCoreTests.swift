@@ -151,6 +151,7 @@ enum TSBuilder {
         #expect(services.map(\.serviceID) == [0x05C8, 0x0400])
         #expect(services.first { $0.serviceID == 0x0400 }?.name == "日本")
         #expect(services.first { $0.serviceID == 0x05C8 }?.isOneSeg == true)
+        #expect(services.map(\.isViewable) == [false, true]) // one-seg hidden
         #expect(selection?.serviceID == 0x0400) // one-seg skipped
         #expect(selection?.video?.pid == 0x0100)
         #expect(selection?.audio?.streamType == 0x0F)
