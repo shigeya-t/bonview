@@ -104,9 +104,9 @@ class Ads {
 }
 
 /**
- * An inline adaptive banner across the width, as in the iOS app: the ad picks its height (usually
- * 50 dp), at most [maxHeightDp] so a tall ad can't squeeze the panel. It takes no room until an ad
- * has arrived; a later refresh that fails keeps the ad on show.
+ * An anchored adaptive banner across the width, as in Langria: a short strip (about 50–60 dp on a
+ * phone; an inline adaptive one took 90 dp, too much under the panel). It takes no room until an
+ * ad has arrived; a later refresh that fails keeps the ad on show.
  */
 @Composable
 fun BannerAd(ads: Ads, modifier: Modifier = Modifier) {
@@ -126,10 +126,9 @@ fun BannerAd(ads: Ads, modifier: Modifier = Modifier) {
           modifier = Modifier.fillMaxWidth().wrapContentHeight(Alignment.Top, unbounded = true),
           factory = { context ->
             AdView(context).apply {
-              setAdSize(AdSize.getInlineAdaptiveBannerAdSize(width, maxHeightDp))
+              setAdSize(AdSize.getCurrentOrientationAnchoredAdaptiveBannerAdSize(context, width))
               adUnitId = BuildConfig.BANNER_UNIT_ID
               adListener = object : AdListener() {
-                // An inline adaptive ad reports its own size.
                 override fun onAdLoaded() {
                   height = adSize?.getHeightInPixels(context) ?: 0
                 }
@@ -145,6 +144,3 @@ fun BannerAd(ads: Ads, modifier: Modifier = Modifier) {
     }
   }
 }
-
-/** Tallest ad allowed (the standard sizes are 50 and 90 dp; a 250 dp rectangle would hide the panel). */
-private const val maxHeightDp = 90

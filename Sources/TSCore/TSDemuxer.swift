@@ -17,6 +17,15 @@ public struct ServiceInfo: Identifiable, Equatable, Sendable {
     public var isOneSeg: Bool { (0x1FC8...0x1FCF).contains(pmtPID) }
     public var hasVideo: Bool { streams.contains { $0.isVideo } }
     public var displayName: String { name.isEmpty ? "サービス \(serviceID)" : name }
+    /// A service to offer for viewing (see `isViewable(serviceType:isOneSeg:)`). False until the
+    /// SDT has given the type: services the SDT never lists stay hidden.
+    public var isViewable: Bool { Self.isViewable(serviceType: serviceType, isOneSeg: isOneSeg) }
+
+    /// Digital TV (0x01), temporary/promotional video (0xA5, 0xAD) and radio (0x02), excluding one-seg.
+    /// Data broadcasting (0xC0), engineering services and unknown types are not offered.
+    public static func isViewable(serviceType: UInt8, isOneSeg: Bool) -> Bool {
+        !isOneSeg && [0x01, 0x02, 0xA5, 0xAD].contains(serviceType)
+    }
 }
 
 public struct StreamSelection: Equatable, Sendable {
