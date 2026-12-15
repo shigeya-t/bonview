@@ -169,8 +169,7 @@ extension AppModel {
         let enabled = CloudGuide.isEnabled
         defer { cloudWasEnabled = enabled }
         guard enabled else {
-            cloudQuery?.stop()
-            cloudQuery = nil
+            stopCloudQuery()
             return
         }
         if !cloudWasEnabled {
@@ -189,7 +188,7 @@ extension AppModel {
         let q = NSMetadataQuery()
         q.searchScopes = [NSMetadataQueryUbiquitousDataScope]
         q.predicate = NSPredicate(format: "%K LIKE %@", NSMetadataItemFSNameKey, "*.lzfse")
-        for name in [Notification.Name.NSMetadataQueryDidFinishGathering, .NSMetadataQueryDidUpdate] {
+        cloudQueryObservers = [Notification.Name.NSMetadataQueryDidFinishGathering, .NSMetadataQueryDidUpdate].map { name in
             NotificationCenter.default.addObserver(forName: name, object: q, queue: .main) { [weak self] _ in
                 // Several updates arrive together: import once, a little later.
                 guard let self else { return }
@@ -198,7 +197,14 @@ extension AppModel {
                 self.cloudLastImport = soon
             }
         }
-        if q.start() { cloudQuery = q }
+        if q.start() { cloudQuery = q } else { stopCloudQuery() }
+    }
+
+    private func stopCloudQuery() {
+        cloudQuery?.stop()
+        cloudQuery = nil
+        for o in cloudQueryObservers { NotificationCenter.default.removeObserver(o) }
+        cloudQueryObservers = []
     }
 
     func exportSharedFiles() {

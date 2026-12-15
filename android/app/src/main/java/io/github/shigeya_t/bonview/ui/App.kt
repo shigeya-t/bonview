@@ -123,7 +123,7 @@ private fun PictureInPictureContent(model: PlayerModel) {
   val showCaptions by model.showCaptions.collectAsState()
   val captionStyle by model.captionStyle.collectAsState()
   Box(Modifier.fillMaxSize().background(Color.Black)) {
-    VideoSurface(model.session, Modifier.fillMaxSize())
+    VideoSurface(model, Modifier.fillMaxSize())
     CaptionLayer(captions, showCaptions, captionStyle, videoWidth, videoHeight, Modifier.fillMaxSize())
   }
 }
