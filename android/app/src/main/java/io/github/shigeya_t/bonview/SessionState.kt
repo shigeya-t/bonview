@@ -21,6 +21,12 @@ data class SessionState(
   val status: Status = Status(),
   val videoWidth: Int = 0,
   val videoHeight: Int = 0,
+  val scan: Scan? = null,
+  val grab: Grab? = null,
+  /** Grows when the programme guide changed: query it again. */
+  val epgVersion: Int = 0,
+  /** End of the last programme in the guide (Unix seconds). */
+  val epgLastEnd: Double? = null,
 ) {
   enum class Connection { IDLE, CONNECTING, CONNECTED, FAILED }
 
@@ -38,6 +44,30 @@ data class SessionState(
     val videoCodec: String = "",
     val audioCodec: String = "",
     val dualMono: Boolean = false,
+  )
+
+  data class Scan(
+    val id: Int,
+    val running: Boolean,
+    val index: Int,
+    val total: Int,
+    val current: String,
+    val cancelled: Boolean,
+    val error: String?,
+    val found: List<ScannedChannel>,
+  )
+
+  data class Grab(
+    val id: Int,
+    val running: Boolean,
+    val index: Int,
+    val total: Int,
+    val current: String,
+    val completeChannels: Int,
+    val lockedChannels: Int,
+    val cancelled: Boolean,
+    val error: String?,
+    val succeeded: Boolean,
   )
 
   val currentService: Service? get() = services.firstOrNull { it.id == selectedService }
@@ -77,6 +107,21 @@ data class SessionState(
         } ?: Status(),
         videoWidth = o.optInt("videoWidth"),
         videoHeight = o.optInt("videoHeight"),
+        scan = o.optJSONObject("scan")?.let {
+          Scan(
+            it.getInt("id"), it.optBoolean("running"), it.optInt("index"), it.optInt("total"), it.optString("current"),
+            it.optBoolean("cancelled"), it.optStringOrNull("error"), it.optJSONArray("found").objects().map(ScannedChannel::parse),
+          )
+        },
+        grab = o.optJSONObject("grab")?.let {
+          Grab(
+            it.getInt("id"), it.optBoolean("running"), it.optInt("index"), it.optInt("total"), it.optString("current"),
+            it.optInt("completeChannels"), it.optInt("lockedChannels"), it.optBoolean("cancelled"),
+            it.optStringOrNull("error"), it.optBoolean("succeeded"),
+          )
+        },
+        epgVersion = o.optInt("epgVersion"),
+        epgLastEnd = if (o.has("epgLastEnd") && !o.isNull("epgLastEnd")) o.getDouble("epgLastEnd") else null,
       )
     }
 

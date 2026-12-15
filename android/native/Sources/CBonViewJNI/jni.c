@@ -5,15 +5,34 @@
 #include <stdlib.h>
 #include "bonview_jni.h"
 
-static jlong j_create(JNIEnv *env, jclass cls) { return bv_session_create(); }
+/// Calls `body` with the bytes of a Java byte array (not copied back).
+#define WITH_BYTES(array, body)                                              \
+    do {                                                                     \
+        jsize n = (*env)->GetArrayLength(env, array);                        \
+        jbyte *bytes = (*env)->GetByteArrayElements(env, array, NULL);       \
+        if (!bytes) break;                                                   \
+        body;                                                                \
+        (*env)->ReleaseByteArrayElements(env, array, bytes, JNI_ABORT);      \
+    } while (0)
+
+/// A malloc'd buffer from Swift → a new Java byte array (NULL stays NULL).
+static jbyteArray take_bytes(JNIEnv *env, char *data, size_t n) {
+    if (!data) return NULL;
+    jbyteArray out = (*env)->NewByteArray(env, (jsize)n);
+    if (out) (*env)->SetByteArrayRegion(env, out, 0, (jsize)n, (const jbyte *)data);
+    free(data);
+    return out;
+}
+
+static jlong j_create(JNIEnv *env, jclass cls, jbyteArray storage) {
+    jlong s = 0;
+    WITH_BYTES(storage, s = bv_session_create((const char *)bytes, (size_t)n));
+    return s;
+}
 static void j_destroy(JNIEnv *env, jclass cls, jlong s) { bv_session_destroy(s); }
 
 static void j_connect(JNIEnv *env, jclass cls, jlong s, jbyteArray json) {
-    jsize n = (*env)->GetArrayLength(env, json);
-    jbyte *bytes = (*env)->GetByteArrayElements(env, json, NULL);
-    if (!bytes) return;
-    bv_session_connect(s, (const char *)bytes, (size_t)n);
-    (*env)->ReleaseByteArrayElements(env, json, bytes, JNI_ABORT);
+    WITH_BYTES(json, bv_session_connect(s, (const char *)bytes, (size_t)n));
 }
 
 static void j_disconnect(JNIEnv *env, jclass cls, jlong s) { bv_session_disconnect(s); }
@@ -25,11 +44,33 @@ static void j_set_volume(JNIEnv *env, jclass cls, jlong s, jfloat v, jboolean mu
 static jbyteArray j_state(JNIEnv *env, jclass cls, jlong s, jlong since) {
     size_t n = 0;
     char *json = bv_session_state(s, since, &n);
-    if (!json) return NULL;
-    jbyteArray out = (*env)->NewByteArray(env, (jsize)n);
-    if (out) (*env)->SetByteArrayRegion(env, out, 0, (jsize)n, (const jbyte *)json);
-    free(json);
-    return out;
+    return take_bytes(env, json, n);
+}
+
+static void j_start_scan(JNIEnv *env, jclass cls, jlong s, jintArray spaces) {
+    jsize n = (*env)->GetArrayLength(env, spaces);
+    jint *v = (*env)->GetIntArrayElements(env, spaces, NULL);
+    if (!v) return;
+    bv_session_start_scan(s, (const int32_t *)v, (size_t)n);
+    (*env)->ReleaseIntArrayElements(env, spaces, v, JNI_ABORT);
+}
+
+static void j_cancel_scan(JNIEnv *env, jclass cls, jlong s) { bv_session_cancel_scan(s); }
+
+static void j_set_channels(JNIEnv *env, jclass cls, jlong s, jbyteArray json) {
+    WITH_BYTES(json, bv_session_set_channels(s, (const char *)bytes, (size_t)n));
+}
+
+static void j_start_epg_grab(JNIEnv *env, jclass cls, jlong s) { bv_session_start_epg_grab(s); }
+static void j_cancel_epg_grab(JNIEnv *env, jclass cls, jlong s) { bv_session_cancel_epg_grab(s); }
+static void j_clear_epg(JNIEnv *env, jclass cls, jlong s) { bv_session_clear_epg(s); }
+static void j_save_epg(JNIEnv *env, jclass cls, jlong s) { bv_session_save_epg(s); }
+
+static jbyteArray j_epg_query(JNIEnv *env, jclass cls, jlong s, jbyteArray json) {
+    char *out = NULL;
+    size_t len = 0;
+    WITH_BYTES(json, out = bv_session_epg_query(s, (const char *)bytes, (size_t)n, &len));
+    return take_bytes(env, out, len);
 }
 
 static void j_gl_reset(JNIEnv *env, jclass cls, jlong s) { bv_session_gl_reset(s); }
@@ -41,7 +82,7 @@ static jstring j_ffmpeg_version(JNIEnv *env, jclass cls) {
 }
 
 static const JNINativeMethod methods[] = {
-    {"create", "()J", (void *)j_create},
+    {"create", "([B)J", (void *)j_create},
     {"destroy", "(J)V", (void *)j_destroy},
     {"connect", "(J[B)V", (void *)j_connect},
     {"disconnect", "(J)V", (void *)j_disconnect},
@@ -50,6 +91,14 @@ static const JNINativeMethod methods[] = {
     {"selectAudio", "(JI)V", (void *)j_select_audio},
     {"setVolume", "(JFZ)V", (void *)j_set_volume},
     {"state", "(JJ)[B", (void *)j_state},
+    {"startScan", "(J[I)V", (void *)j_start_scan},
+    {"cancelScan", "(J)V", (void *)j_cancel_scan},
+    {"setChannels", "(J[B)V", (void *)j_set_channels},
+    {"startEpgGrab", "(J)V", (void *)j_start_epg_grab},
+    {"cancelEpgGrab", "(J)V", (void *)j_cancel_epg_grab},
+    {"clearEpg", "(J)V", (void *)j_clear_epg},
+    {"saveEpg", "(J)V", (void *)j_save_epg},
+    {"epgQuery", "(J[B)[B", (void *)j_epg_query},
     {"glReset", "(J)V", (void *)j_gl_reset},
     {"glDraw", "(JII)V", (void *)j_gl_draw},
     {"ffmpegVersion", "()Ljava/lang/String;", (void *)j_ffmpeg_version},

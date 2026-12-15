@@ -11,9 +11,23 @@ private func session(_ handle: Int64) -> Session? {
     return Unmanaged<Session>.fromOpaque(p).takeUnretainedValue()
 }
 
+private func bytes(_ p: UnsafePointer<CChar>?, _ length: Int) -> [UInt8]? {
+    guard let p, length >= 0 else { return nil }
+    return Array(UnsafeRawBufferPointer(start: p, count: length))
+}
+
+/// Swift bytes → a malloc'd buffer the C side frees.
+private func mallocCopy(_ bytes: [UInt8]?, _ length: UnsafeMutablePointer<Int>?) -> UnsafeMutablePointer<CChar>? {
+    guard let bytes, let out = malloc(max(bytes.count, 1)) else { return nil }
+    bytes.withUnsafeBytes { if let base = $0.baseAddress { out.copyMemory(from: base, byteCount: bytes.count) } }
+    length?.pointee = bytes.count
+    return out.assumingMemoryBound(to: CChar.self)
+}
+
 @_cdecl("bv_session_create")
-public func bv_session_create() -> Int64 {
-    Int64(Int(bitPattern: Unmanaged.passRetained(Session()).toOpaque()))
+public func bv_session_create(_ storage: UnsafePointer<CChar>?, _ length: Int) -> Int64 {
+    let dir = String(decoding: bytes(storage, length) ?? [], as: UTF8.self)
+    return Int64(Int(bitPattern: Unmanaged.passRetained(Session(storage: dir)).toOpaque()))
 }
 
 @_cdecl("bv_session_destroy")
@@ -26,9 +40,8 @@ public func bv_session_destroy(_ handle: Int64) {
 
 @_cdecl("bv_session_connect")
 public func bv_session_connect(_ handle: Int64, _ json: UnsafePointer<CChar>?, _ length: Int) {
-    guard let json else { return }
-    let bytes = Array(UnsafeRawBufferPointer(start: json, count: length))
-    session(handle)?.connect(bytes)
+    guard let json = bytes(json, length) else { return }
+    session(handle)?.connect(json)
 }
 
 @_cdecl("bv_session_disconnect")
@@ -61,10 +74,52 @@ public func bv_session_set_volume(_ handle: Int64, _ volume: Float, _ muted: Boo
 
 @_cdecl("bv_session_state")
 public func bv_session_state(_ handle: Int64, _ since: Int64, _ length: UnsafeMutablePointer<Int>?) -> UnsafeMutablePointer<CChar>? {
-    guard let bytes = session(handle)?.stateJSON(since: since), let out = malloc(max(bytes.count, 1)) else { return nil }
-    bytes.withUnsafeBytes { out.copyMemory(from: $0.baseAddress!, byteCount: bytes.count) }
-    length?.pointee = bytes.count
-    return out.assumingMemoryBound(to: CChar.self)
+    mallocCopy(session(handle)?.stateJSON(since: since), length)
+}
+
+@_cdecl("bv_session_start_scan")
+public func bv_session_start_scan(_ handle: Int64, _ spaces: UnsafePointer<Int32>?, _ count: Int) {
+    guard let spaces, count > 0 else { return }
+    let list = UnsafeBufferPointer(start: spaces, count: count).filter { $0 >= 0 }.map { UInt32($0) }
+    session(handle)?.startScan(spaces: list)
+}
+
+@_cdecl("bv_session_cancel_scan")
+public func bv_session_cancel_scan(_ handle: Int64) {
+    session(handle)?.cancelScan()
+}
+
+@_cdecl("bv_session_set_channels")
+public func bv_session_set_channels(_ handle: Int64, _ json: UnsafePointer<CChar>?, _ length: Int) {
+    guard let json = bytes(json, length) else { return }
+    session(handle)?.setChannels(json)
+}
+
+@_cdecl("bv_session_start_epg_grab")
+public func bv_session_start_epg_grab(_ handle: Int64) {
+    session(handle)?.startEPGGrab()
+}
+
+@_cdecl("bv_session_cancel_epg_grab")
+public func bv_session_cancel_epg_grab(_ handle: Int64) {
+    session(handle)?.cancelEPGGrab()
+}
+
+@_cdecl("bv_session_clear_epg")
+public func bv_session_clear_epg(_ handle: Int64) {
+    session(handle)?.clearEPG()
+}
+
+@_cdecl("bv_session_save_epg")
+public func bv_session_save_epg(_ handle: Int64) {
+    session(handle)?.guide.save()
+}
+
+@_cdecl("bv_session_epg_query")
+public func bv_session_epg_query(_ handle: Int64, _ json: UnsafePointer<CChar>?, _ length: Int,
+                                 _ outLength: UnsafeMutablePointer<Int>?) -> UnsafeMutablePointer<CChar>? {
+    guard let json = bytes(json, length) else { return nil }
+    return mallocCopy(session(handle)?.guide.query(json), outLength)
 }
 
 @_cdecl("bv_session_gl_reset")

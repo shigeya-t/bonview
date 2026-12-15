@@ -176,6 +176,7 @@ void bvgl_draw(BVRenderer *r, int sw, int sh) {
         glActiveTexture(GL_TEXTURE0 + i);
         glBindTexture(GL_TEXTURE_2D, r->tex[i]);
     }
-    glBindVertexArray(r->vao);
+    // The VAO bound in bvgl_create stays bound: the context is this renderer's alone (binding it
+    // again every frame only makes the emulator's GL log "set vao to self").
     glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
 }

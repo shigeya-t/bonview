@@ -9,7 +9,8 @@ object NativeCore {
     System.loadLibrary("BonViewJNI")
   }
 
-  @JvmStatic external fun create(): Long
+  /** `storage`: the app's files directory (UTF-8); the programme guide is saved under it. */
+  @JvmStatic external fun create(storage: ByteArray): Long
   @JvmStatic external fun destroy(session: Long)
   /** Connects asynchronously; see [ServerProfile.toNativeJson]. */
   @JvmStatic external fun connect(session: Long, json: ByteArray)
@@ -21,6 +22,18 @@ object NativeCore {
   @JvmStatic external fun setVolume(session: Long, volume: Float, muted: Boolean)
   /** The state as JSON if newer than `sinceVersion`, else null. */
   @JvmStatic external fun state(session: Long, sinceVersion: Long): ByteArray?
+  /** Channel scan of these tuning spaces; progress and result in the state's `scan`. */
+  @JvmStatic external fun startScan(session: Long, spaces: IntArray)
+  @JvmStatic external fun cancelScan(session: Long)
+  /** `{"scan": [ScannedChannel], "visible": ["space-ch-sid", ...]}` (for the guide grab). */
+  @JvmStatic external fun setChannels(session: Long, json: ByteArray)
+  /** Programme guide grab on a second connection; progress in the state's `grab`. */
+  @JvmStatic external fun startEpgGrab(session: Long)
+  @JvmStatic external fun cancelEpgGrab(session: Long)
+  @JvmStatic external fun clearEpg(session: Long)
+  @JvmStatic external fun saveEpg(session: Long)
+  /** Guide lookup (Guide.swift `GuideStore.Query` → `Reply`). */
+  @JvmStatic external fun epgQuery(session: Long, json: ByteArray): ByteArray?
   /** GL thread: the GL context is new. */
   @JvmStatic external fun glReset(session: Long)
   /** GL thread: draws the picture due now. */
