@@ -32,7 +32,7 @@ struct PanelView: View {
             let leadingMargin: CGFloat? = besidePicture ? 16 : nil
             switch tab {
             case .channel: ChannelListView().environment(\.panelLeadingMargin, leadingMargin)
-            case .program: ProgramInfoView()
+            case .program: ProgramInfoPanel()
             // Forms have no leading margin of their own there, so a content margin sets it.
             case .audio: AudioCaptionView().contentMargins(.leading, leadingMargin, for: .scrollContent)
             case .info: InfoPanel().contentMargins(.leading, leadingMargin, for: .scrollContent)
@@ -292,41 +292,6 @@ struct ChannelListView: View {
 
 // MARK: - Programme
 
-private struct ProgramInfoView: View {
-    @Environment(AppModel.self) private var model
-
-    var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 16) {
-                if model.presentEvent == nil && model.followingEvent == nil {
-                    Text("番組情報を取得していません").foregroundStyle(.secondary)
-                }
-                if let ev = model.presentEvent { event(ev, heading: "現在の番組") }
-                if let ev = model.followingEvent { event(ev, heading: "次の番組") }
-            }
-            .padding(16)
-            .frame(maxWidth: .infinity, alignment: .leading)
-        }
-    }
-
-    private func event(_ ev: EventInfo, heading: String) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text(heading).font(.caption).foregroundStyle(.secondary)
-            if let s = ev.start {
-                Text("\(EventFormat.day.string(from: s)) \(EventFormat.timeRange(ev))").font(.caption).monospacedDigit()
-            }
-            Text(ev.title).font(.headline).textSelection(.enabled)
-            if !ev.text.isEmpty { Text(ev.text).font(.callout).textSelection(.enabled) }
-            ForEach(Array(ev.extended.enumerated()), id: \.offset) { _, item in
-                VStack(alignment: .leading, spacing: 2) {
-                    if !item.heading.isEmpty { Text(item.heading).font(.caption.weight(.semibold)).foregroundStyle(.secondary) }
-                    Text(item.text).font(.callout).textSelection(.enabled)
-                }
-            }
-        }
-    }
-}
-
 // MARK: - Audio, captions, volume and services (services last: rarely needed)
 
 private struct AudioCaptionView: View {
@@ -335,25 +300,7 @@ private struct AudioCaptionView: View {
     var body: some View {
         @Bindable var model = model
         Form {
-            if let sel = model.selection, sel.audioStreams.count > 1 {
-                Section("音声") {
-                    let labels = model.audioStreamLabels
-                    Picker("音声", selection: $model.audioIndex) {
-                        ForEach(sel.audioStreams.indices, id: \.self) { i in
-                            Text("\(labels.indices.contains(i) ? labels[i] : "音声\(i + 1)") (\(sel.audioStreams[i].codecName))").tag(i)
-                        }
-                    }
-                    .pickerStyle(.inline).labelsHidden()
-                }
-            }
-            if model.isDualMono {
-                Section("二重音声") {
-                    Picker("二重音声", selection: $model.dualMono) {
-                        ForEach([DualMonoMode.main, .sub, .both], id: \.self) { Text(model.dualMonoLabel($0)).tag($0) }
-                    }
-                    .pickerStyle(.segmented).labelsHidden()
-                }
-            }
+            AudioSelectionSections()
             Section("字幕") {
                 Toggle("字幕を表示", isOn: $model.showCaptions)
                 Picker("表示方法", selection: $model.captionStyle) {
@@ -378,26 +325,7 @@ private struct AudioCaptionView: View {
             }
             if model.services.count > 1 {
                 Section("サービス") {
-                    ForEach(model.services, id: \.serviceID) { svc in
-                        Button {
-                            model.selectService(svc.serviceID)
-                        } label: {
-                            HStack {
-                                StationLogo(originalNetworkID: nil, serviceID: svc.serviceID, height: 20, reserveSpace: true)
-                                VStack(alignment: .leading) {
-                                    Text(svc.displayName)
-                                    Text(String(format: "SID %d%@", svc.serviceID, svc.isOneSeg ? " ・ワンセグ" : ""))
-                                        .font(.caption).foregroundStyle(.secondary)
-                                }
-                                Spacer()
-                                if svc.serviceID == model.selection?.serviceID {
-                                    Image(systemName: "checkmark").foregroundStyle(Color.accentColor)
-                                }
-                            }
-                            .contentShape(Rectangle())
-                        }
-                        .buttonStyle(.plain)
-                    }
+                    ForEach(model.services, id: \.serviceID) { ServiceRow(service: $0) }
                 }
             }
         }

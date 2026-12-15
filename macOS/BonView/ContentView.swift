@@ -16,15 +16,8 @@ struct ContentView: View {
                 ZStack {
                     VideoView(displayLayer: model.player.presenter.displayLayer,
                               onLayout: { [model] in model.videoHostDidLayout($0) })
-                    if model.showCaptions {
-                        switch model.captionStyle {
-                        case .broadcast: CaptionPlaneView(frame: model.captionFrame, videoSize: model.nativeVideoSize)
-                        case .simple: CaptionOverlay(lines: model.captionFrame.lines, videoSize: model.nativeVideoSize)
-                        }
-                    }
-                    // Superimpose (emergency / news flashes) is shown regardless of the caption setting.
-                    CaptionPlaneView(frame: model.superimposeFrame, videoSize: model.nativeVideoSize)
-                    overlay
+                    CaptionLayers(model)
+                    PlayerStateOverlay(openSettings: { openSettings() })
                     noticeOverlay
                 }
                 .frame(minWidth: 320, minHeight: 180)
@@ -112,29 +105,6 @@ struct ContentView: View {
         }
     }
 
-    @ViewBuilder private var overlay: some View {
-        switch model.state {
-        case .idle where model.profiles.isEmpty:
-            message("BonDriverProxy サーバーが未登録です", button: "設定を開く") { openSettings() }
-        case .idle:
-            message("切断されています", button: "接続") { model.connect() }
-        case .connecting:
-            ProgressView("接続中…").controlSize(.large).foregroundStyle(.white)
-        case .failed(let msg):
-            message(msg, button: "再接続") { model.connect() }
-        case .connected where model.isScanning:
-            ProgressView("チャンネルスキャン中…").controlSize(.large).foregroundStyle(.white)
-        case .connected where model.channelLocked:
-            banner("チャンネルがロックされています（他のクライアントが使用中）")
-        case .connected where model.isScrambled:
-            banner("スクランブルが解除されていません。サーバー側でB25デコードを有効にしてください。")
-        case .connected where model.isTuning:
-            ProgressView().controlSize(.large)
-        default:
-            EmptyView()
-        }
-    }
-
     @ViewBuilder private var noticeOverlay: some View {
         if let text = model.notice {
             VStack {
@@ -148,25 +118,6 @@ struct ContentView: View {
             }
             .allowsHitTesting(false)
             .transition(.opacity)
-        }
-    }
-
-    private func message(_ text: String, button: String, action: @escaping () -> Void) -> some View {
-        VStack(spacing: 12) {
-            Text(text).foregroundStyle(.white).multilineTextAlignment(.center)
-            Button(button, action: action)
-        }
-        .padding(24)
-    }
-
-    private func banner(_ text: String) -> some View {
-        VStack {
-            Text(text)
-                .padding(.horizontal, 12).padding(.vertical, 6)
-                .background(.black.opacity(0.7), in: RoundedRectangle(cornerRadius: 6))
-                .foregroundStyle(.yellow)
-                .padding(.top, 12)
-            Spacer()
         }
     }
 }
