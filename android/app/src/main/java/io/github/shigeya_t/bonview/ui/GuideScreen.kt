@@ -3,7 +3,6 @@ package io.github.shigeya_t.bonview.ui
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -17,6 +16,8 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -62,6 +63,7 @@ import io.github.shigeya_t.bonview.Genre
 import io.github.shigeya_t.bonview.GuideEvent
 import io.github.shigeya_t.bonview.PlayerModel
 import io.github.shigeya_t.bonview.SessionState.Connection
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.time.Instant
 import java.time.ZoneId
@@ -88,20 +90,31 @@ private fun nowJst(): ZonedDateTime = ZonedDateTime.now(jst)
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun GuideScreen(model: PlayerModel, onBack: () -> Unit, onWatch: () -> Unit) {
-  val state by model.state.collectAsState()
+  // Only what this screen shows: the whole state changes twice a second while playing.
+  val epgLastEnd by model.stateOf { it.epgLastEnd }
+  val epgVersion by model.stateOf { it.epgVersion }
+  val connected by model.stateOf { it.connection == Connection.CONNECTED }
   val entries by model.entries.collectAsState()
   val hidden by model.hidden.collectAsState()
-  val visible = entries.filter { it.id !in hidden }
-  val spaces = visible.map { it.channel.spaceName }.distinct()
+  val visible = remember(entries, hidden) { entries.filter { it.id !in hidden } }
+  val spaces = remember(visible) { visible.map { it.channel.spaceName }.distinct() }
   var spaceName by rememberSaveable { mutableStateOf("") }
   val space = spaceName.takeIf { it in spaces } ?: spaces.firstOrNull()
-  val columns = visible.filter { it.channel.spaceName == space }
+  // The same list while nothing changes, so the grid is not composed again.
+  val columns = remember(visible, space) { visible.filter { it.channel.spaceName == space } }
   var dayOffset by rememberSaveable { mutableIntStateOf(0) }
   var selected by remember { mutableStateOf<Pair<ChannelEntry, GuideEvent>?>(null) }
+  // Moves the now line, the past / on-air marks and the broadcast day.
+  val now by produceState(System.currentTimeMillis() / 1000.0) {
+    while (true) {
+      delay(60_000 - System.currentTimeMillis() % 60_000)
+      value = System.currentTimeMillis() / 1000.0
+    }
+  }
 
-  val today = broadcastDay(nowJst())
+  val today = broadcastDay(Instant.ofEpochSecond(now.toLong()).atZone(jst))
   val dayStart = today.plusDays(dayOffset.toLong())
-  val dayCount = state.epgLastEnd?.let { last ->
+  val dayCount = epgLastEnd?.let { last ->
     val lastDay = broadcastDay(Instant.ofEpochSecond(last.toLong() - 1).atZone(jst))
     (java.time.Duration.between(today, lastDay).toDays() + 1).toInt().coerceIn(1, 9)
   } ?: 1
@@ -154,11 +167,11 @@ fun GuideScreen(model: PlayerModel, onBack: () -> Unit, onWatch: () -> Unit) {
         }
         val from = dayStart.toEpochSecond().toDouble()
         val to = from + 24 * 3600
-        val events by produceState(initialValue = columns.map { emptyList<GuideEvent>() }, columns, from, state.epgVersion) {
+        val events by produceState(initialValue = columns.map { emptyList<GuideEvent>() }, columns, from, epgVersion) {
           value = model.guide(columns, from, to)
         }
         LaunchedEffect(Unit) { scrollToNow() }
-        GuideGrid(model, columns, events, from, verticalScroll, Modifier.weight(1f), onTune = { model.tune(it); onWatch() }) { e, ev ->
+        GuideGrid(model, columns, events, from, now, verticalScroll, Modifier.weight(1f), onTune = { model.tune(it); onWatch() }) { e, ev ->
           selected = e to ev
         }
       }
@@ -169,7 +182,7 @@ fun GuideScreen(model: PlayerModel, onBack: () -> Unit, onWatch: () -> Unit) {
 
   selected?.let { (entry, event) ->
     ModalBottomSheet(onDismissRequest = { selected = null }) {
-      EventDetail(model, entry, event, connected = state.connection == Connection.CONNECTED) {
+      EventDetail(model, entry, event, connected = connected) {
         model.tune(entry)
         selected = null
         onWatch()
@@ -184,34 +197,21 @@ private fun GuideGrid(
   columns: List<ChannelEntry>,
   events: List<List<GuideEvent>>,
   dayStart: Double,
+  now: Double,
   verticalScroll: androidx.compose.foundation.ScrollState,
   modifier: Modifier,
   onTune: (ChannelEntry) -> Unit,
   onSelect: (ChannelEntry, GuideEvent) -> Unit,
 ) {
-  val horizontalScroll = rememberScrollState()
   val dayHeight = minuteHeight * (24 * 60)
-  // Header and body share the horizontal scroll, time column and body the vertical one.
-  Column(modifier) {
-    Row(Modifier.height(headerHeight).background(MaterialTheme.colorScheme.surfaceContainer)) {
-      Spacer(Modifier.width(timeColumnWidth))
-      Row(Modifier.horizontalScroll(horizontalScroll)) {
-        for (e in columns) {
-          Column(
-            Modifier.width(columnWidth).fillMaxHeight().clickable { onTune(e) }.border(0.25.dp, MaterialTheme.colorScheme.outlineVariant),
-            horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center,
-          ) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-              e.numberText?.let { Text(it, fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant) }
-              StationLogo(model, e.channel.originalNetworkId, e.service.id, height = 12.dp)
-            }
-            Text(e.service.displayName, style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
-          }
-        }
-      }
-    }
-    Row(Modifier.weight(1f)) {
-      Column(Modifier.width(timeColumnWidth).verticalScroll(verticalScroll)) {
+  val showNow = now >= dayStart && now < dayStart + 24 * 3600
+  // Only the channels on screen are composed: each one is a header over its column of events,
+  // so they scroll sideways together. The time column and every event column share the vertical
+  // scroll.
+  Row(modifier) {
+    Column(Modifier.width(timeColumnWidth)) {
+      Spacer(Modifier.width(timeColumnWidth).height(headerHeight).background(MaterialTheme.colorScheme.surfaceContainer))
+      Column(Modifier.weight(1f).verticalScroll(verticalScroll)) {
         for (i in 0 until 24) {
           Text(
             "${(i + 4) % 24}",
@@ -223,10 +223,22 @@ private fun GuideGrid(
           )
         }
       }
-      Box(Modifier.horizontalScroll(horizontalScroll).verticalScroll(verticalScroll)) {
-        Row {
-          val now = System.currentTimeMillis() / 1000.0
-          columns.forEachIndexed { i, e ->
+    }
+    LazyRow(Modifier.weight(1f).fillMaxHeight()) {
+      itemsIndexed(columns, key = { _, e -> e.id }) { i, e ->
+        Column(Modifier.width(columnWidth).fillMaxHeight()) {
+          Column(
+            Modifier.width(columnWidth).height(headerHeight).background(MaterialTheme.colorScheme.surfaceContainer)
+              .clickable { onTune(e) }.border(0.25.dp, MaterialTheme.colorScheme.outlineVariant),
+            horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center,
+          ) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+              e.numberText?.let { Text(it, fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+              StationLogo(model, e.channel.originalNetworkId, e.service.id, height = 12.dp)
+            }
+            Text(e.service.displayName, style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+          }
+          Box(Modifier.weight(1f).verticalScroll(verticalScroll)) {
             Box(Modifier.width(columnWidth).height(dayHeight).border(0.25.dp, MaterialTheme.colorScheme.outlineVariant)) {
               for (ev in events.getOrNull(i).orEmpty()) {
                 val s = maxOf(ev.start, dayStart)
@@ -238,15 +250,14 @@ private fun GuideGrid(
                     .clickable { onSelect(e, ev) },
                 )
               }
+              if (showNow) {
+                Box(
+                  Modifier.offset(y = minuteHeight * ((now - dayStart) / 60).toFloat())
+                    .width(columnWidth).height(1.5.dp).background(Color.Red),
+                )
+              }
             }
           }
-        }
-        val now = System.currentTimeMillis() / 1000.0
-        if (now >= dayStart && now < dayStart + 24 * 3600) {
-          Box(
-            Modifier.offset(y = minuteHeight * ((now - dayStart) / 60).toFloat())
-              .width(columnWidth * columns.size).height(1.5.dp).background(Color.Red),
-          )
         }
       }
     }
@@ -325,11 +336,12 @@ private fun EventDetail(model: PlayerModel, entry: ChannelEntry, event: GuideEve
 /** Acquisition status and the grab / cancel button (guide screen and settings). */
 @Composable
 fun GuideGrabStatus(model: PlayerModel, modifier: Modifier = Modifier) {
-  val state by model.state.collectAsState()
+  val grab by model.stateOf { it.grab }
+  val canGrab by model.stateOf { it.connection == Connection.CONNECTED && it.scan?.running != true }
   val lastGrab by model.epgLastGrab.collectAsState()
   val entries by model.entries.collectAsState()
-  val grab = state.grab
   Row(modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    val grab = grab
     if (grab?.running == true) {
       Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         LinearProgressIndicator(
@@ -357,7 +369,7 @@ fun GuideGrabStatus(model: PlayerModel, modifier: Modifier = Modifier) {
       )
       TextButton(
         onClick = model::startEpgGrab,
-        enabled = state.connection == Connection.CONNECTED && state.scan?.running != true && entries.isNotEmpty(),
+        enabled = canGrab && entries.isNotEmpty(),
       ) { Text("番組表を取得") }
     }
   }

@@ -232,8 +232,8 @@ private fun PanelHeader(text: String) {
 @Composable
 fun StationLogo(model: PlayerModel, originalNetworkId: Int?, serviceId: Int, height: Dp = 16.dp, reserveSpace: Boolean = false) {
   // Asked again when logos arrive.
-  val state by model.state.collectAsState()
-  val logoVersion = state.logoVersion
+  val logoVersion by model.stateOf { it.logoVersion }
+  val hasLogos by model.stateOf { it.hasLogos }
   val image = androidx.compose.runtime.remember(logoVersion, originalNetworkId, serviceId) { model.logo(originalNetworkId, serviceId) }
   val width = height * 16 / 9
   if (image != null) {
@@ -242,7 +242,7 @@ fun StationLogo(model: PlayerModel, originalNetworkId: Int?, serviceId: Int, hei
       contentScale = androidx.compose.ui.layout.ContentScale.FillBounds,
       modifier = Modifier.size(width, height).clip(RoundedCornerShape(height / 8)),
     )
-  } else if (reserveSpace && state.hasLogos) {
+  } else if (reserveSpace && hasLogos) {
     Spacer(Modifier.width(width).height(height))
   }
 }
