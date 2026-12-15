@@ -191,7 +191,7 @@ private struct LicensesScreen: View {
         [
             Item(title: "BonView", note: "MIT License", files: ["LICENSE"]),
             Item(title: FFmpegAvailability.version.map { "FFmpeg \($0)" } ?? "FFmpeg",
-                 note: "LGPL 2.1 以降。映像・音声のデコードに使っています。ソースコードは https://ffmpeg.org/releases/ から入手でき、BonView のリリースにも同梱しています。iOS 用のビルド手順（構成オプション）はリポジトリの scripts/build_ffmpeg_ios.sh にあります。",
+                 note: "LGPL 2.1 以降。映像・音声のデコードに使っています。ソースコードは https://ffmpeg.org/releases/ から入手でき、BonView のリリースにも同梱しています。iOS 用のビルド手順（構成オプション）はリポジトリの scripts/build_ffmpeg_ios.sh と scripts/ffmpeg_common.sh にあります。",
                  files: ["FFmpeg/LICENSE.md", "FFmpeg/COPYING.LGPLv2.1"]),
             Item(title: "libaribcaption", note: "ARIB 外字の Unicode 対応表 (ISC License)", files: ["Licenses/libaribcaption.txt"]),
             Item(title: "Google Mobile Ads SDK / User Messaging Platform SDK",

@@ -44,7 +44,7 @@ private fun licenseItems(): List<LicenseItem> = listOf(
     "FFmpeg ${NativeCore.ffmpegVersion()}",
     "LGPL 2.1 以降。映像・音声のデコードに使っています（共有ライブラリとしてアプリに同梱）。" +
       "ソースコードは https://ffmpeg.org/releases/ から入手でき、BonView のリリースにも同梱しています。" +
-      "Android 用のビルド手順（構成オプション）はリポジトリの scripts/build_ffmpeg_android.sh にあります。",
+      "Android 用のビルド手順（構成オプション）はリポジトリの scripts/build_ffmpeg_android.sh と scripts/ffmpeg_common.sh にあります。",
     listOf("FFmpeg/LICENSE.md", "FFmpeg/COPYING.LGPLv2.1"),
   ),
   LicenseItem("libaribcaption", "ARIB 外字の Unicode 対応表 (ISC License)", listOf("libaribcaption.txt")),

@@ -3,39 +3,28 @@
 #   scripts/build_ffmpeg.sh            → build/ffmpeg/{include,lib}  (host architecture)
 #   FORCE=1 scripts/build_ffmpeg.sh    rebuild even if build/ffmpeg exists
 #
-# Only what Sources/CFFmpeg/tvffmpeg.c uses is enabled: the MPEG-2 / H.264 / HEVC / AAC (ADTS, LATM)
-# decoders and parsers, VideoToolbox, the buffer / buffersink / bwdif filters, swresample and swscale.
-# --disable-autodetect keeps it from picking up Homebrew libraries, so the result depends only on
-# system frameworks. Dylibs get `@rpath/…` install names; bundle.sh copies them to Contents/Frameworks.
-# No GPL or nonfree parts are enabled, so the libraries stay LGPL 2.1+.
+# The version and the component set (LGPL only, VideoToolbox) are in scripts/ffmpeg_common.sh, shared
+# with the iOS and Android builds. Dylibs get `@rpath/…` install names; bundle.sh copies them to
+# Contents/Frameworks.
 # FFmpeg embeds its configure line in libavutil (avutil_configuration), so configure gets a neutral
 # --prefix and the install is staged with DESTDIR and moved into build/ffmpeg: no local path ends up
 # in the released dylibs.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-FFMPEG_VERSION=9.0.2
-FFMPEG_SHA256=8c3850283eb25fa026482078a04051e0be17347b09ef81a0849bec15a96e002e
+source scripts/ffmpeg_common.sh
 MIN_MACOS=14.0
 
-SRC_DIR=build/ffmpeg-src
 PREFIX="$PWD/build/ffmpeg"
 CONFIG_PREFIX=/usr/local
 STAGE="$PWD/$SRC_DIR/stage"
-TARBALL="$SRC_DIR/ffmpeg-$FFMPEG_VERSION.tar.xz"
 
 if [[ -f "$PREFIX/.version" && "$(<"$PREFIX/.version")" == "$FFMPEG_VERSION" && -z "${FORCE:-}" ]]; then
   echo "$PREFIX (FFmpeg $FFMPEG_VERSION, already built; FORCE=1 to rebuild)"
   exit 0
 fi
 
-mkdir -p "$SRC_DIR"
-if [[ ! -f "$TARBALL" ]]; then
-  echo "Downloading FFmpeg $FFMPEG_VERSION…"
-  curl -fL --progress-bar -o "$TARBALL.part" "https://ffmpeg.org/releases/ffmpeg-$FFMPEG_VERSION.tar.xz"
-  mv "$TARBALL.part" "$TARBALL"
-fi
-echo "$FFMPEG_SHA256  $TARBALL" | shasum -a 256 -c - >/dev/null || { echo "checksum mismatch: $TARBALL" >&2; exit 1; }
+ffmpeg_fetch_source
 
 WORK="$SRC_DIR/ffmpeg-$FFMPEG_VERSION"
 rm -rf "$WORK" "$PREFIX" "$STAGE"
@@ -49,16 +38,7 @@ ASM=()
   ./configure \
     --prefix="$CONFIG_PREFIX" \
     --install-name-dir='@rpath' \
-    --enable-shared --disable-static \
-    --disable-programs --disable-doc --disable-debug \
-    --disable-autodetect --disable-network \
-    --disable-avformat --disable-avdevice \
-    --disable-everything \
-    --enable-videotoolbox \
-    --enable-decoder=mpeg2video,h264,hevc,aac,aac_latm \
-    --enable-parser=mpegvideo,h264,hevc,aac,aac_latm \
-    --enable-hwaccel=h264_videotoolbox,hevc_videotoolbox \
-    --enable-filter=buffer,buffersink,bwdif,format,scale \
+    "${FFMPEG_CONFIGURE_OPTIONS[@]}" "${FFMPEG_VIDEOTOOLBOX_OPTIONS[@]}" \
     --extra-cflags="-mmacosx-version-min=$MIN_MACOS" \
     --extra-ldflags="-mmacosx-version-min=$MIN_MACOS" \
     "${ASM[@]}" \

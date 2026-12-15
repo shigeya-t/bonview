@@ -671,7 +671,7 @@ BonView のソースコードは [MIT License](LICENSE) で公開しています
 
 - BonDriverProxy のプロトコル実装は [BonDriverProxy_Linux](https://github.com/u-n-k-n-o-w-n/BonDriverProxy_Linux)（MIT License）を、BonDriverTunnel のプロトコル実装は [BonDriverTunnel](https://github.com/xtne6f/BonDriverTunnel)（MIT License）を参考に、Swift で書き直したものです。
 - ARIB 外字（追加記号・追加漢字）の Unicode 対応表は [libaribcaption](https://github.com/xqq/libaribcaption)（ISC 形式のライセンス）のものを使っています（`Sources/TSCore/ARIBGaiji.swift` に著作権表示を記載）。
-- `.app` に同梱する [FFmpeg](https://ffmpeg.org/) は LGPL 2.1 以降のライセンスです（GPL / nonfree の部品は有効にしていません）。動的ライブラリとして `Contents/Frameworks` に置いてあり、差し替えられます。ビルド手順（configure の設定）は `scripts/build_ffmpeg.sh` にあります。改変していないソースは、各リリースに添付しているほか、[ffmpeg.org](https://ffmpeg.org/releases/) からも入手できます。iOS 版も同じ FFmpeg を動的フレームワークとして `BonView.app/Frameworks` に同梱します（`scripts/build_ffmpeg_ios.sh`）。
+- `.app` に同梱する [FFmpeg](https://ffmpeg.org/) は LGPL 2.1 以降のライセンスです（GPL / nonfree の部品は有効にしていません）。動的ライブラリとして `Contents/Frameworks` に置いてあり、差し替えられます。ビルド手順（configure の設定）は `scripts/build_ffmpeg.sh` と、iOS 版・Android 版と共通の `scripts/ffmpeg_common.sh` にあります。改変していないソースは、各リリースに添付しているほか、[ffmpeg.org](https://ffmpeg.org/releases/) からも入手できます。iOS 版も同じ FFmpeg を動的フレームワークとして `BonView.app/Frameworks` に同梱します（`scripts/build_ffmpeg_ios.sh`）。
 - iOS 版と Android 版は広告の表示に Google Mobile Ads SDK と User Messaging Platform SDK（Google の利用規約に従うバイナリ）を使っています。
 - Android 版は同じ FFmpeg を共有ライブラリ（`lib*.so`）として APK に同梱します（`scripts/build_ffmpeg_android.sh`）。Swift の標準ライブラリ・Foundation（Apache License 2.0、Runtime Library Exception 付き）、Jetpack・Kotlin（Apache License 2.0）も含みます。アプリの設定 > ライセンスにライセンス文を表示します。
 - アプリの「BonView について」に、BonView・FFmpeg・libaribcaption のクレジットを表示します（`macOS/Resources/Credits.html`）。ライセンス文は `BonView.app/Contents/Resources/Licenses/` に入っています。
