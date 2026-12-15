@@ -438,17 +438,37 @@ class PlayerModel(application: Application) : AndroidViewModel(application) {
 
   /** Move an entry one place up or down among the entries of its tuning space. */
   fun move(entry: ChannelEntry, delta: Int) {
-    val id = _currentProfileId.value ?: return
+    val pos = spaceEntries(entry).indexOfFirst { it.id == entry.id }
+    if (pos >= 0) moveTo(entry, pos + delta)
+  }
+
+  /** The entries of [entry]'s tuning space, in the current order. */
+  fun spaceEntries(entry: ChannelEntry): List<ChannelEntry> =
+    _entries.value.filter { it.channel.space == entry.channel.space }
+
+  /**
+   * Move an entry to [target] among the entries of its tuning space (0 = first; clamped), shifting
+   * the ones between. [save] false while a drag is under way: the order is saved when it ends.
+   */
+  fun moveTo(entry: ChannelEntry, target: Int, save: Boolean = true) {
     val list = _entries.value.toMutableList()
-    val same = list.withIndex().filter { it.value.channel.space == entry.channel.space }.map { it.index }
-    val pos = same.indexOfFirst { list[it].id == entry.id }
-    val target = pos + delta
-    if (pos < 0 || target !in same.indices) return
-    val a = same[pos]
-    val b = same[target]
-    list[a] = list[b].also { list[b] = list[a] }
+    val slots = list.indices.filter { list[it].channel.space == entry.channel.space }
+    val order = slots.map { list[it] }.toMutableList()
+    val pos = order.indexOfFirst { it.id == entry.id }
+    val to = target.coerceIn(0, order.size - 1)
+    if (pos < 0 || pos == to) {
+      if (save) saveOrder()
+      return
+    }
+    order.add(to, order.removeAt(pos))
+    slots.forEachIndexed { i, slot -> list[slot] = order[i] }
     _entries.value = list
-    settings.setChannelOrder(id, list.map { it.id })
+    if (save) saveOrder()
+  }
+
+  fun saveOrder() {
+    val id = _currentProfileId.value ?: return
+    settings.setChannelOrder(id, _entries.value.map { it.id })
     pushChannels()
   }
 
