@@ -40,7 +40,6 @@ void bv_session_set_channels(int64_t session, const char *json, size_t length);
 void bv_session_start_epg_grab(int64_t session);
 void bv_session_cancel_epg_grab(int64_t session);
 void bv_session_clear_epg(int64_t session);
-void bv_session_save_epg(int64_t session);
 /// Guide lookup (see Guide.swift for the request and reply); the reply is malloc'd JSON.
 char *bv_session_epg_query(int64_t session, const char *json, size_t length, size_t *out_length);
 /// GL thread: the GL context is new (or was lost); objects are created again on the next draw.

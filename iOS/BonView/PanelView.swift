@@ -346,7 +346,7 @@ private struct AudioCaptionView: View {
                     .pickerStyle(.inline).labelsHidden()
                 }
             }
-            if model.status.isDualMono {
+            if model.isDualMono {
                 Section("二重音声") {
                     Picker("二重音声", selection: $model.dualMono) {
                         ForEach([DualMonoMode.main, .sub, .both], id: \.self) { Text(model.dualMonoLabel($0)).tag($0) }

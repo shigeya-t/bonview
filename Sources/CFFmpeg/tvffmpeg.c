@@ -565,13 +565,3 @@ int tv_decoder_feed(TVDecoder *d, const uint8_t *data, int size, int64_t pts, in
     return 0;
 }
 
-void tv_decoder_flush(TVDecoder *d) {
-    avcodec_flush_buffers(d->ctx);
-    d->nextAudioPts = TV_NOPTS;
-    if (d->parser) {
-        av_parser_close(d->parser);
-        d->parser = av_parser_init(d->codec->id);
-    }
-    free_graph(d);
-    if (d->swr) swr_free(&d->swr);
-}

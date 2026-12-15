@@ -82,12 +82,28 @@ public enum LogoPNG {
     /// The satellite carousel sends a blank 78-byte image for stations without a logo of that
     /// size; anything this small is not a real logo.
     public static let placeholderMaxSize = 93
+    /// Largest width or height accepted. Broadcast logos are at most 72×36; anything much larger
+    /// is not a logo, and decoding it could take a lot of memory (a few hundred bytes of PNG can
+    /// describe a gigabyte of pixels).
+    public static let maxDimension = 256
+
+    /// Width and height from the IHDR chunk, nil when it is missing, malformed or larger than
+    /// `maxDimension`.
+    public static func dimensions<C: Collection>(_ bytes: C) -> (width: Int, height: Int)? where C.Element == UInt8 {
+        let b = Array(bytes.prefix(8 + 8 + 13))
+        guard b.count == 8 + 8 + 13, Array(b[0..<8]) == signature,
+              b[8..<12].elementsEqual([0, 0, 0, 13]), b[12..<16].elementsEqual(Array("IHDR".utf8)) else { return nil }
+        func be32(_ i: Int) -> Int { Int(b[i]) << 24 | Int(b[i + 1]) << 16 | Int(b[i + 2]) << 8 | Int(b[i + 3]) }
+        let width = be32(16), height = be32(20)
+        guard (1...maxDimension).contains(width), (1...maxDimension).contains(height) else { return nil }
+        return (width, height)
+    }
 
     /// Adds the ARIB common fixed CLUT as PLTE + tRNS after IHDR when the PNG has no palette.
     /// nil when the data is not a PNG.
     public static func complete<C: Collection>(_ bytes: C) -> Data? where C.Element == UInt8 {
         let b = Array(bytes)
-        guard b.count >= 8 + 25, Array(b[0..<8]) == signature else { return nil }
+        guard b.count >= 8 + 25, dimensions(b) != nil else { return nil }
         // Walk the chunks: IHDR must come first; keep the image as is when it has a palette.
         var i = 8
         var ihdrEnd: Int?
@@ -197,6 +213,9 @@ public struct LogoStore: Sendable, Equatable, Codable {
 
     @discardableResult
     mutating func add(_ image: Image, for key: LogoKey) -> Bool {
+        // Also guards images read from a saved or shared file, which did not come through
+        // `LogoPNG.complete` here.
+        guard LogoPNG.dimensions(image.png) != nil else { return false }
         if logos[key]?[image.type] == image { return false }
         logos[key, default: [:]][image.type] = image
         return true
@@ -251,7 +270,7 @@ public struct LogoStore: Sendable, Equatable, Codable {
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         for l in try c.decodeIfPresent([Logo].self, forKey: .logos) ?? [] {
-            for i in l.images { logos[l.key, default: [:]][i.type] = i }
+            for i in l.images { add(i, for: l.key) }
         }
         for s in try c.decodeIfPresent([Service].self, forKey: .services) ?? [] { services[s.key] = s.logoID }
     }

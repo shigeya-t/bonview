@@ -160,6 +160,11 @@ private func titles(_ list: Any?) -> [String] {
         #expect((p["details"] as? [[String: Any]])?.first?["text"] as? String == "山田太郎")
         #expect((p["audio"] as? [[String: Any]])?.first?["type"] as? String == "ステレオ")
         #expect(throws: ToolError.self) { try f.tools.program(["channel": "011", "event_id": 99]) }
+        // Numbers Int cannot hold are refused, not a crash.
+        for bad: Any in [Double.nan, Double.infinity, 1e30, "nan", "-inf", "1e300"] {
+            #expect(throws: ToolError.self) { try f.tools.program(["channel": "011", "event_id": bad]) }
+            #expect(try f.tools.search(["query": "ドラマ", "limit": bad])["count"] as? Int == 2)
+        }
     }
 
     @Test func errorsAreExplained() throws {

@@ -22,6 +22,8 @@ import io.github.shigeya_t.bonview.SessionState.Connection
 import io.github.shigeya_t.bonview.ui.App
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
@@ -44,8 +46,6 @@ class MainActivity : ComponentActivity() {
   override fun onCreate(savedInstanceState: Bundle?) {
     super.onCreate(savedInstanceState)
     enableEdgeToEdge()
-    // Watching TV: keep the screen on while the app is open.
-    window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
     addOnPictureInPictureModeChangedListener { inPictureInPicture.value = it.isInPictureInPictureMode }
     if (intent.hasExtra("BonViewScreenshots")) Ads.setScreenshotMode(this, intent.getBooleanExtra("BonViewScreenshots", false))
     setContent {
@@ -57,6 +57,16 @@ class MainActivity : ComponentActivity() {
         onPictureInPicture = if (pipSupported) ::enterPip else null,
         onVideoBounds = { videoBounds.value = it },
       )
+    }
+    // Watching TV: keep the screen on while connected (as on iOS), not while stopped.
+    lifecycleScope.launch {
+      model.state.map { it.connection == Connection.CONNECTED }.distinctUntilChanged().collect { on ->
+        if (on) {
+          window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        } else {
+          window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        }
+      }
     }
     if (pipSupported) {
       lifecycleScope.launch {

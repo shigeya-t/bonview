@@ -140,11 +140,6 @@ public func bv_session_clear_epg(_ handle: Int64) {
     session(handle)?.clearEPG()
 }
 
-@_cdecl("bv_session_save_epg")
-public func bv_session_save_epg(_ handle: Int64) {
-    session(handle)?.guide.save()
-}
-
 @_cdecl("bv_session_epg_query")
 public func bv_session_epg_query(_ handle: Int64, _ json: UnsafePointer<CChar>?, _ length: Int,
                                  _ outLength: UnsafeMutablePointer<Int>?) -> UnsafeMutablePointer<CChar>? {

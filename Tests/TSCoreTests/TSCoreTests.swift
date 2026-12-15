@@ -108,6 +108,16 @@ enum TSBuilder {
         cal.timeZone = TimeZone(identifier: "Asia/Tokyo")!
         let c = cal.dateComponents([.year, .month, .day, .hour, .minute, .second], from: d)
         #expect([c.year, c.month, c.day, c.hour, c.minute, c.second] == [2024, 1, 1, 12, 34, 56])
+        // Same as the calendar for any day (MJD 15079 = 1900-03-01 … 0xFFFE). Broadcast time is
+        // UTC+9 throughout (Asia/Tokyo had summer time from 1948 to 1951).
+        cal.timeZone = TimeZone(secondsFromGMT: 9 * 3600)!
+        for mjd in stride(from: 15079, through: 0xFFFE, by: 997) {
+            let d = AribTime.date(mjdBCD: [UInt8(mjd >> 8), UInt8(mjd & 0xFF), 0x23, 0x59, 0x07])!
+            let c = cal.dateComponents([.hour, .minute, .second], from: d)
+            #expect([c.hour, c.minute, c.second] == [23, 59, 7])
+            let midnight = cal.date(from: DateComponents(year: 1858, month: 11, day: 17))!
+            #expect(cal.dateComponents([.day], from: midnight, to: cal.startOfDay(for: d)).day == mjd)
+        }
     }
 
     @Test func endToEnd() {

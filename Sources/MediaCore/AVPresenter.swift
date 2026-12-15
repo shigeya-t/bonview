@@ -73,11 +73,7 @@ public final class AVPresenter: @unchecked Sendable {
         set { lock.lock(); _waitsForOutput = newValue; lock.unlock() }
     }
 
-    public var videoDisplaySize: CGSize {
-        lock.lock(); defer { lock.unlock() }
-        return _videoDisplaySize
-    }
-    private var _videoDisplaySize: CGSize = .zero
+    private var videoDisplaySize: CGSize = .zero
     public var onVideoSizeChanged: ((CGSize) -> Void)?
 
     public init() {
@@ -244,8 +240,8 @@ public final class AVPresenter: @unchecked Sendable {
             if let fmt {
                 let size = CMVideoFormatDescriptionGetPresentationDimensions(fmt, usePixelAspectRatio: true, useCleanAperture: true)
                 lock.lock()
-                let changed = size != _videoDisplaySize
-                _videoDisplaySize = size
+                let changed = size != videoDisplaySize
+                videoDisplaySize = size
                 lock.unlock()
                 if changed { onVideoSizeChanged?(size) }
             }

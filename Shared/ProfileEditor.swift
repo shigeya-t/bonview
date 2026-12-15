@@ -52,6 +52,9 @@ struct ProfileEditor: View {
             Toggle("サーバーにスクランブル解除を要求 (B25)", isOn: $profile.config.requestB25)
                 .help("HaijinW 版 BonDriverProxyEx 用。サーバーの ini も B25=1 のときだけ解除されます。他のサーバーでは無視されます")
         }
+        #if os(macOS)
+        // iOS needs Apple's multicast entitlement to send the broadcast (README: macOS only).
+        // A profile synced from a Mac keeps its setting and still sends the unicast packet.
         Section("Wake on LAN") {
             Toggle("接続前にマジックパケットを送信", isOn: $profile.config.useMagicPacket)
             Field("MACアドレス") {
@@ -65,6 +68,7 @@ struct ProfileEditor: View {
                     .hostKeyboard()
             }
         }
+        #endif
     }
 
     @ViewBuilder private var tunnelFields: some View {

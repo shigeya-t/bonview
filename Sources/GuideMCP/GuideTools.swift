@@ -443,5 +443,9 @@ extension Dictionary where Key == String, Value == Any {
         }
     }
 
-    func int(_ k: String) -> Int? { double(k).map { Int($0) } }
+    /// nil for NaN, infinities and values out of `Int`'s range (`Int(_: Double)` would trap).
+    func int(_ k: String) -> Int? {
+        guard let d = double(k), d.isFinite, d > -9.0e18, d < 9.0e18 else { return nil }
+        return Int(d)
+    }
 }

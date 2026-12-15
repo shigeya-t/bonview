@@ -71,6 +71,23 @@ enum LogoBuilder {
         #endif
     }
 
+    @Test func oversizedPNGIsRefused() throws {
+        // A PNG this large would decode into a gigabyte; it is not a logo.
+        var png = LogoBuilder.png(width: 2, height: 2, index: 0)
+        #expect(LogoPNG.dimensions(png)! == (2, 2))
+        png.replaceSubrange(16..<24, with: LogoBuilder.be32(16384) + LogoBuilder.be32(16384))
+        #expect(LogoPNG.dimensions(png) == nil)
+        #expect(LogoPNG.complete(png) == nil)
+        // Nor is one that reached a saved or shared file some other way.
+        let key = LogoStore.LogoKey(originalNetworkID: 4, logoID: 1)
+        var store = LogoStore()
+        let added = store.add(LogoStore.Image(type: 5, version: 0, png: Data(png)), for: key)
+        #expect(!added && store.logoCount == 0)
+        let json = #"{"logos":[{"key":{"originalNetworkID":4,"logoID":1},"images":[{"type":5,"version":0,"png":"\#(Data(png).base64EncodedString())"}]}],"services":[]}"#
+        let decoded = try JSONDecoder().decode(LogoStore.self, from: Data(json.utf8))
+        #expect(decoded.logoCount == 0)
+    }
+
     @Test func pngWithPaletteIsKept() throws {
         var png = LogoBuilder.png(width: 2, height: 2, index: 0)
         let completed = try #require(LogoPNG.complete(png))

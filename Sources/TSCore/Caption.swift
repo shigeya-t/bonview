@@ -293,6 +293,7 @@ public struct CaptionScreen: Equatable, Sendable {
 
     // MARK: Formats
 
+    /// Sets the plane and character sizes of a writing format; the glyphs on screen stay (until CS).
     private mutating func setFormat(_ p: Int) {
         switch p {
         case 5, 6: setPlane(1920, 1080)          // 1920×1080 horizontal / vertical
@@ -348,7 +349,7 @@ public struct CaptionScreen: Equatable, Sendable {
 
     /// Applies one statement body (data unit 0x20). The writing format is initialised first.
     public mutating func apply(_ statement: [UInt8]) {
-        setFormatKeepingGlyphs(defaultFormat)
+        setFormat(defaultFormat)
         size = .normal; palette = 0; fg = CaptionColor.clut[7]; bg = CaptionColor.clut[8]; underline = false; enclosure = 0; repeatCount = 1
         var d = ARIBString.Decoder.caption()
         _ = d.run(statement)
@@ -360,12 +361,6 @@ public struct CaptionScreen: Equatable, Sendable {
             case .control(let c): control(c)
             }
         }
-    }
-
-    private mutating func setFormatKeepingGlyphs(_ p: Int) {
-        let glyphs = frame.glyphs
-        setFormat(p)
-        frame.glyphs = glyphs
     }
 
     private mutating func control(_ c: ARIBString.Control) {
@@ -403,7 +398,7 @@ public struct CaptionScreen: Equatable, Sendable {
             let pw = frame.planeWidth, ph = frame.planeHeight
             func v(_ k: Int, _ limit: Double) -> Double { p.indices.contains(k) ? min(Double(max(p[k], 0)), limit) : 0 }
             switch f {
-            case 0x53: setFormatKeepingGlyphs(p.first ?? 7)                      // SWF
+            case 0x53: setFormat(p.first ?? 7)                      // SWF
             case 0x56: areaW = v(0, pw); areaH = v(1, ph); hasPosition = false   // SDF
             case 0x5F: areaX = v(0, pw); areaY = v(1, ph); hasPosition = false   // SDP
             case 0x57: charW = v(0, pw); charH = v(1, ph)                        // SSM
