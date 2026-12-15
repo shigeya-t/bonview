@@ -22,7 +22,6 @@ public struct EPGStore: Sendable, Equatable {
     public init() {}
 
     public var isEmpty: Bool { services.isEmpty && pendingExtended.isEmpty }
-    public var serviceKeys: [EPGServiceKey] { Array(services.keys) }
     public var eventCount: Int { services.values.reduce(0) { $0 + $1.count } }
 
     public mutating func apply(_ eit: EIT) {

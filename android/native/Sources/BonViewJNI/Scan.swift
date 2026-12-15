@@ -195,12 +195,8 @@ extension Session {
                 s.grab?.index = i
                 s.grab?.current = ch.services.first?.displayName ?? ch.channelName
             }
-        case .skipped:
-            update { s in if s.grab?.id == id { s.grab?.completeChannels += 1 } }
-        case .locked:
-            update { s in if s.grab?.id == id { s.grab?.lockedChannels += 1 } }
-        case .finished(_, let complete):
-            if complete { update { s in if s.grab?.id == id { s.grab?.completeChannels += 1 } } }
+        case .skipped, .locked, .finished:
+            break
         }
     }
 

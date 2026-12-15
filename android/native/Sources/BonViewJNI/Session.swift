@@ -55,7 +55,6 @@ struct SessionState: Encodable {
     struct Service: Encodable {
         var id: UInt16
         var name: String
-        var hasVideo: Bool
         var isOneSeg: Bool
         /// Offered as a service button (TV / radio, not one-seg, data or unnamed engineering services).
         var isViewable: Bool
@@ -143,8 +142,6 @@ struct SessionState: Encodable {
         var index = 0
         var total = 0
         var current = ""
-        var completeChannels = 0
-        var lockedChannels = 0
         var cancelled = false
         var error: String?
         /// Finished without error or cancel: the app records the time of the last full grab.
@@ -198,7 +195,7 @@ final class Session: @unchecked Sendable {
         router.set { player.feed($0); passive.feed($0) }
         player.onServicesChanged = { [weak self] services in
             self?.update { s in
-                s.services = services.map { .init(id: $0.serviceID, name: $0.displayName, hasVideo: $0.hasVideo, isOneSeg: $0.isOneSeg,
+                s.services = services.map { .init(id: $0.serviceID, name: $0.displayName, isOneSeg: $0.isOneSeg,
                                                isViewable: $0.isViewable) }
             }
         }
