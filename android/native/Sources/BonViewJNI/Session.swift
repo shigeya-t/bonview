@@ -84,6 +84,11 @@ struct SessionState: Encodable {
     var services: [Service] = []
     var selectedService: UInt16?
     var audioCount = 0
+    /// Names of the selected service's audio streams with their codec, as in the Apple apps:
+    /// from the present programme's audio component descriptors, else 音声N.
+    var audioLabels: [String] = []
+    /// 二重音声 choices by `DualMonoMode` raw value (主+副, 主, 副): the languages when the EIT gives them.
+    var dualMonoLabels: [String] = []
     var present: Event?
     var following: Event?
     var status = Status()
@@ -152,6 +157,9 @@ final class Session: @unchecked Sendable {
     private var latestTune = 0
     /// Last service watched per channel ("space-channel"), for this session's life.
     private var lastServices: [String: UInt16] = [:]
+    /// What the audio labels are made from (changed inside `update`, so under `lock`).
+    private var selection: StreamSelection?
+    private var presentEvent: EventInfo?
 
     let router = TSRouter()
     /// Programme guide data from the stream being watched.
@@ -186,17 +194,23 @@ final class Session: @unchecked Sendable {
             }
         }
         player.onSelectionChanged = { [weak self] sel in
-            self?.update { s in
+            guard let self else { return }
+            self.update { s in
                 s.selectedService = sel?.serviceID
                 s.audioCount = sel?.audioStreams.count ?? 0
                 s.hasCaptions = sel?.caption != nil
-                if let sel, let ch = s.current { self?.lastServices["\(ch.space)-\(ch.index)"] = sel.serviceID }
+                if let sel, let ch = s.current { self.lastServices["\(ch.space)-\(ch.index)"] = sel.serviceID }
+                self.selection = sel
+                self.updateAudioLabels(&s)
             }
         }
         player.onEventChanged = { [weak self] present, following in
-            self?.update { s in
+            guard let self else { return }
+            self.update { s in
                 s.present = present.map(Self.event)
                 s.following = following.map(Self.event)
+                self.presentEvent = present
+                self.updateAudioLabels(&s)
             }
         }
         player.onStatus = { [weak self] st in
@@ -236,6 +250,15 @@ final class Session: @unchecked Sendable {
     private static func event(_ e: EventInfo) -> SessionState.Event {
         .init(id: e.eventID, title: e.title, text: e.text, start: e.start?.timeIntervalSince1970, duration: e.duration,
               genre: e.genre, extended: e.extended.map { .init(heading: $0.heading, text: $0.text) })
+    }
+
+    /// Called inside `update`.
+    private func updateAudioLabels(_ s: inout SessionState) {
+        let streams = selection?.audioStreams ?? []
+        let components = presentEvent?.audioComponents ?? []
+        s.audioLabels = zip(AudioComponent.labels(for: streams, components: components), streams).map { "\($0) (\($1.codecName))" }
+        let languages = AudioComponent.dualMonoNames(of: selection?.audio, in: components)
+        s.dualMonoLabels = DualMonoMode.allCases.map { $0.label(languages: languages) }
     }
 
     func update(_ body: (inout SessionState) -> Void) {
@@ -391,6 +414,10 @@ final class Session: @unchecked Sendable {
 
     func setDualMono(_ mode: DualMonoMode) {
         player.setDualMono(mode)
+    }
+
+    func setDeinterlace(_ mode: DeinterlaceMode) {
+        player.setDeinterlace(mode)
     }
 
     /// The caption and superimpose planes shown now, as JSON (`CaptionPayload`).

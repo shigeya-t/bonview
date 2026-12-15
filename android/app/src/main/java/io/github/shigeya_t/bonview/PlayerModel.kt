@@ -54,6 +54,9 @@ class PlayerModel(application: Application) : AndroidViewModel(application) {
   /** A call or an alarm has the sound for now. */
   private var focusMuted = false
 
+  private val _deinterlace = MutableStateFlow(DeinterlaceMode.of(settings.deinterlaceMode))
+  val deinterlace: StateFlow<DeinterlaceMode> = _deinterlace.asStateFlow()
+
   private val _backgroundPlayback = MutableStateFlow(settings.backgroundPlayback)
   val backgroundPlayback: StateFlow<Boolean> = _backgroundPlayback.asStateFlow()
 
@@ -119,6 +122,7 @@ class PlayerModel(application: Application) : AndroidViewModel(application) {
   init {
     MediaControls.current = controls
     NativeCore.setVolume(session, _volume.value, false)
+    NativeCore.setDeinterlace(session, _deinterlace.value.ordinal)
     loadChannels()
     viewModelScope.launch {
       var lastMinute = 0L
@@ -241,6 +245,12 @@ class PlayerModel(application: Application) : AndroidViewModel(application) {
     if (!visible) return
     active = true
     if (!isPlaying) connect()
+  }
+
+  fun setDeinterlace(mode: DeinterlaceMode) {
+    _deinterlace.value = mode
+    settings.deinterlaceMode = mode.key
+    NativeCore.setDeinterlace(session, mode.ordinal)
   }
 
   fun setBackgroundPlayback(on: Boolean) {

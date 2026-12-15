@@ -83,6 +83,12 @@ public struct AudioComponent: Equatable, Sendable, Codable {
         }
     }
 
+    /// `dualMonoNames` of the component describing `stream` (matched by component_tag).
+    public static func dualMonoNames(of stream: ElementaryStreamInfo?, in components: [AudioComponent]) -> (main: String, sub: String)? {
+        guard let tag = stream?.componentTag else { return nil }
+        return components.first { $0.componentTag == tag }?.dualMonoNames
+    }
+
     /// Labels for the 主/副 dual-mono switch, from the two languages when they differ.
     public var dualMonoNames: (main: String, sub: String)? {
         // Lower-cased here too: guide data saved before parsing normalised the case.

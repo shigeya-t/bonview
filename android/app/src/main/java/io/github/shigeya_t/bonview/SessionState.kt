@@ -16,6 +16,10 @@ data class SessionState(
   val services: List<Service> = emptyList(),
   val selectedService: Int? = null,
   val audioCount: Int = 0,
+  /** Names of the audio streams with their codec (from the programme's audio components, else 音声N). */
+  val audioLabels: List<String> = emptyList(),
+  /** 二重音声 choices by mode (0 主+副, 1 主, 2 副): the languages when the programme gives them. */
+  val dualMonoLabels: List<String> = emptyList(),
   val present: Event? = null,
   val following: Event? = null,
   val status: Status = Status(),
@@ -116,6 +120,8 @@ data class SessionState(
         },
         selectedService = if (o.isNull("selectedService") || !o.has("selectedService")) null else o.getInt("selectedService"),
         audioCount = o.optInt("audioCount"),
+        audioLabels = o.optJSONArray("audioLabels").strings(),
+        dualMonoLabels = o.optJSONArray("dualMonoLabels").strings(),
         present = o.optJSONObject("present")?.let(::event),
         following = o.optJSONObject("following")?.let(::event),
         status = o.optJSONObject("status")?.let {
@@ -145,7 +151,7 @@ data class SessionState(
         signal = o.optDouble("signal", 0.0),
         captionVersion = o.optInt("captionVersion"),
         hasCaptions = o.optBoolean("hasCaptions"),
-        captionLanguages = o.optJSONArray("captionLanguages").let { a -> if (a == null) emptyList() else (0 until a.length()).map { a.getString(it) } },
+        captionLanguages = o.optJSONArray("captionLanguages").strings(),
         logoVersion = o.optInt("logoVersion"),
         hasLogos = o.optBoolean("hasLogos"),
       )
@@ -165,6 +171,9 @@ data class SessionState(
 
 internal fun JSONArray?.objects(): List<JSONObject> =
   if (this == null) emptyList() else (0 until length()).map { getJSONObject(it) }
+
+internal fun JSONArray?.strings(): List<String> =
+  if (this == null) emptyList() else (0 until length()).map { getString(it) }
 
 internal fun JSONObject.optStringOrNull(key: String): String? =
   if (has(key) && !isNull(key)) getString(key) else null

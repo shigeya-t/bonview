@@ -39,4 +39,14 @@ public enum DualMonoMode: Int32, CaseIterable, Sendable {
         case .sub: return "副音声"
         }
     }
+
+    /// Label of this choice, with the two languages from the EIT when they are known (日本語 / 英語):
+    /// `AudioComponent.dualMonoNames`.
+    public func label(languages: (main: String, sub: String)?, short: Bool = false) -> String {
+        switch (self, languages) {
+        case (.main, let n?): return n.main
+        case (.sub, let n?): return n.sub
+        default: return short ? shortLabel : label
+        }
+    }
 }

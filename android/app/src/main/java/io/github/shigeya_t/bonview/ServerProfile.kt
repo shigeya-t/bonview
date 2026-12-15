@@ -186,9 +186,27 @@ class Settings(context: Context) {
       prefs.edit().putBoolean("backgroundPlayback", value).apply()
     }
 
+  /** "off", "frameRate" (29.97p) or "fieldRate" (59.94p): the Apple apps' `deinterlaceMode`. */
+  var deinterlaceMode: String
+    get() = prefs.getString("deinterlaceMode", null) ?: DeinterlaceMode.FIELD_RATE.key
+    set(value) {
+      prefs.edit().putString("deinterlaceMode", value).apply()
+    }
+
   var volume: Float
     get() = prefs.getFloat("volume", 1f)
     set(value) {
       prefs.edit().putFloat("volume", value).apply()
     }
+}
+
+/** How interlaced video (MPEG-2 1080i, decoded in software) is deinterlaced (PlaybackCore `DeinterlaceMode`). */
+enum class DeinterlaceMode(val key: String, val label: String) {
+  OFF("off", "オフ"),
+  FRAME_RATE("frameRate", "29.97p (負荷 小)"),
+  FIELD_RATE("fieldRate", "59.94p (なめらか)");
+
+  companion object {
+    fun of(key: String): DeinterlaceMode = entries.firstOrNull { it.key == key } ?: FIELD_RATE
+  }
 }

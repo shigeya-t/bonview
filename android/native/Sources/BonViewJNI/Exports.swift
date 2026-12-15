@@ -95,6 +95,13 @@ public func bv_session_set_dual_mono(_ handle: Int64, _ mode: Int32) {
     session(handle)?.setDualMono(DualMonoMode(rawValue: mode) ?? .both)
 }
 
+/// 0 off, 1 29.97p (one frame per frame), 2 59.94p (one frame per field).
+@_cdecl("bv_session_set_deinterlace")
+public func bv_session_set_deinterlace(_ handle: Int64, _ mode: Int32) {
+    let modes: [DeinterlaceMode] = [.off, .frameRate, .fieldRate]
+    session(handle)?.setDeinterlace(modes.indices.contains(Int(mode)) ? modes[Int(mode)] : .fieldRate)
+}
+
 /// Stop decoding video while nothing shows it (in the background); audio and captions go on.
 @_cdecl("bv_session_set_video_enabled")
 public func bv_session_set_video_enabled(_ handle: Int64, _ on: Bool) {

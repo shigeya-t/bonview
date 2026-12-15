@@ -76,6 +76,19 @@ import Testing
         #expect(AudioComponent.labels(for: streams, components: []) == ["音声1", "音声2"])
     }
 
+    @Test func dualMonoNamesOfStream() {
+        let components = [
+            AudioComponent(componentTag: 0x10, componentType: 0x02, languages: ["jpn", "eng"]),
+            AudioComponent(componentTag: 0x11, componentType: 0x03, languages: ["jpn"]),
+        ]
+        let names = AudioComponent.dualMonoNames(of: Self.stream(0x10), in: components)
+        #expect(names?.main == "日本語" && names?.sub == "英語")
+        #expect(AudioComponent.dualMonoNames(of: Self.stream(0x11), in: components) == nil)
+        #expect(AudioComponent.dualMonoNames(of: Self.stream(0x12), in: components) == nil)
+        #expect(AudioComponent.dualMonoNames(of: ElementaryStreamInfo(streamType: 0x0F, pid: 0x110), in: components) == nil)
+        #expect(AudioComponent.dualMonoNames(of: nil, in: components) == nil)
+    }
+
     @Test func decodesOldStores() throws {
         let ev = EventInfo(serviceID: 1, eventID: 2, start: nil, duration: nil, title: "T", text: "")
         var json = try JSONSerialization.jsonObject(with: JSONEncoder().encode(ev)) as! [String: Any]

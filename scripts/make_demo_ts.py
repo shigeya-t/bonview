@@ -9,6 +9,8 @@ schedule (programme guide) with sample programmes. With --captions it also adds 
 ARIB caption stream (component_tag 0x30) with a numbered line every two seconds — positioned like
 a broadcast (960×540 plane), with colour, ruby and a DRCS glyph — plus a superimpose (0x38).
 With --logo N the SDT names broadcaster logo N and a CDT (PID 0x29) carries a 64×36 logo image.
+Each --audio NAME adds an audio stream (a tone a fifth higher than the last), with component_tag
+0x10, 0x11… in the PMT and an audio component descriptor named NAME in the present event.
 
     scripts/make_demo_ts.py out.ts --sid 1024 --name "デモテレビ" \\
         --title "ニュース" --text "番組の説明" --next "天気予報" --start 2026-11-13T19:00 --minutes 60
@@ -120,10 +122,19 @@ def cdt(onid: int, logo: int) -> bytes:
     return section(0xC8, LOGO_DOWNLOAD_ID, body)
 
 
-def eit(tsid: int, onid: int, sid: int, number: int, event_id: int, start: dt.datetime, minutes: int, title: str, text: str) -> bytes:
+def audio_component(tag: int, name: str, main: bool) -> bytes:
+    """Audio component descriptor (0xC4): stereo AAC, 48 kHz, Japanese, named `name`."""
+    body = bytes([0xF2, 0x03, tag, 0x0F, 0xFF, (0x40 if main else 0) | 0x2F]) + b"jpn" + arib(name)
+    return bytes([0xC4, len(body)]) + body
+
+
+def eit(tsid: int, onid: int, sid: int, number: int, event_id: int, start: dt.datetime, minutes: int, title: str, text: str,
+        audio: list = ()) -> bytes:
     t, x = arib(title), arib(text)
     sed = b"jpn" + bytes([len(t)]) + t + bytes([len(x)]) + x
     desc = bytes([0x4D, len(sed)]) + sed
+    for k, name in enumerate(audio):
+        desc += audio_component(0x10 + k, name, k == 0)
     ev = event_id.to_bytes(2, "big") + mjd_bcd(start) + dur_bcd(minutes) + bytes([0x80 | (len(desc) >> 8), len(desc) & 0xFF]) + desc
     body = tsid.to_bytes(2, "big") + onid.to_bytes(2, "big") + bytes([0x01, 0x4E]) + ev
     return section(0x4E, sid, body, number=number, last=1)
@@ -284,13 +295,26 @@ def first_pts(src: bytes, pid: int) -> int:
     raise ValueError(f"no PTS on PID {pid:#x}")
 
 
-def pmt_with_caption(sec: bytes, caption_pid: int, superimpose_pid: int) -> bytes:
-    """Re-encode ffmpeg's PMT with caption (component_tag 0x30) and superimpose (0x38) ES."""
+def rewrite_pmt(sec: bytes, captions: bool, caption_pid: int, superimpose_pid: int, audio_tags: bool) -> bytes:
+    """Re-encode ffmpeg's PMT: component tags 0x10, 0x11… on the audio ES (stream identifier
+    descriptor) and/or caption (component_tag 0x30) and superimpose (0x38) ES."""
     length = ((sec[1] & 0x0F) << 8) | sec[2]
-    body = sec[8:3 + length - 4]  # PCR PID … ES loop
-    es = bytes([0x06, 0xE0 | (caption_pid >> 8), caption_pid & 0xFF, 0xF0, 0x03, 0x52, 0x01, 0x30])
-    es += bytes([0x06, 0xE0 | (superimpose_pid >> 8), superimpose_pid & 0xFF, 0xF0, 0x03, 0x52, 0x01, 0x38])
-    return section(0x02, (sec[3] << 8) | sec[4], body + es)
+    end = 3 + length - 4
+    info_length = ((sec[10] & 0x0F) << 8) | sec[11]
+    body = sec[8:12 + info_length]  # PCR PID, program info
+    i, audio = 12 + info_length, 0
+    while i + 5 <= end:
+        es_length = ((sec[i + 3] & 0x0F) << 8) | sec[i + 4]
+        descs = sec[i + 5:i + 5 + es_length]
+        if audio_tags and sec[i] == 0x0F:
+            descs += bytes([0x52, 0x01, 0x10 + audio])
+            audio += 1
+        body += sec[i:i + 3] + bytes([0xF0 | (len(descs) >> 8), len(descs) & 0xFF]) + descs
+        i += 5 + es_length
+    if captions:
+        body += bytes([0x06, 0xE0 | (caption_pid >> 8), caption_pid & 0xFF, 0xF0, 0x03, 0x52, 0x01, 0x30])
+        body += bytes([0x06, 0xE0 | (superimpose_pid >> 8), superimpose_pid & 0xFF, 0xF0, 0x03, 0x52, 0x01, 0x38])
+    return section(0x02, (sec[3] << 8) | sec[4], body)
 
 
 class Packetizer:
@@ -340,15 +364,22 @@ def main():
     ap.add_argument("--captions", action="store_true", help="add an ARIB caption stream (PID 0x130)")
     ap.add_argument("--logo", type=int, default=0, help="broadcaster logo ID (1–511) to send in the SDT and a CDT")
     ap.add_argument("--schedule-days", type=int, default=0, help="add EIT schedule (table 0x50) for this many days (≤ 4)")
+    ap.add_argument("--audio", action="append", default=[], metavar="NAME",
+                    help="an audio stream named NAME in the EIT (repeat for several streams)")
     a = ap.parse_args()
     tsid = a.tsid if a.tsid is not None else a.sid
     start = dt.datetime.fromisoformat(a.start)
 
+    audio_count = max(1, len(a.audio))
+    tones, maps = [], ["-map", "0:v"]
+    for k in range(audio_count):
+        tones += ["-f", "lavfi", "-i", f"sine=frequency={round(a.tone * 1.5 ** k)}:sample_rate=48000"]
+        maps += ["-map", f"{k + 1}:a"]
     with tempfile.NamedTemporaryFile(suffix=".ts") as tmp:
         subprocess.run([
             "ffmpeg", "-hide_banner", "-loglevel", "error", "-y",
             "-f", "lavfi", "-i", f"{a.pattern}=size=1440x1080:rate=30000/1001",
-            "-f", "lavfi", "-i", f"sine=frequency={a.tone}:sample_rate=48000",
+            *tones, *maps,
             "-t", str(a.seconds), "-vf", "setsar=4/3,setfield=tff",
             "-c:v", "mpeg2video", "-b:v", "12M", "-flags", "+ilme+ildct",
             "-c:a", "aac", "-ac", "2", "-b:a", "192k",
@@ -382,15 +413,15 @@ def main():
         pid = ((p[1] & 0x1F) << 8) | p[2]
         if pid == 0x11:
             continue  # replaced by our SDT
-        if a.captions and pid == 0x1000 and p[1] & 0x40:
-            for q in pk.packets(0x1000, pmt_with_caption(p[5:], caption_pid, superimpose_pid)):
+        if (a.captions or a.audio) and pid == 0x1000 and p[1] & 0x40:
+            for q in pk.packets(0x1000, rewrite_pmt(p[5:], a.captions, caption_pid, superimpose_pid, bool(a.audio))):
                 out += q
             continue
         if i % every == 0:
             now = start + dt.timedelta(minutes=a.minutes // 3, seconds=a.seconds * i / n)
             tables = [
                 (0x11, sdt(tsid, a.onid, a.sid, a.name, a.logo)),
-                (0x12, eit(tsid, a.onid, a.sid, 0, 1, start, a.minutes, a.title, a.text)),
+                (0x12, eit(tsid, a.onid, a.sid, 0, 1, start, a.minutes, a.title, a.text, a.audio)),
                 (0x12, eit(tsid, a.onid, a.sid, 1, 2, end, 30, a.next, "")),
                 (0x14, tot(now)),
             ]
