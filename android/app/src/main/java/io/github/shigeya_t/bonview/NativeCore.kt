@@ -23,6 +23,8 @@ object NativeCore {
   @JvmStatic external fun selectCaptionLanguage(session: Long, index: Int)
   /** 0 main + sub, 1 main, 2 sub. */
   @JvmStatic external fun setDualMono(session: Long, mode: Int)
+  /** Off in the background: audio and captions continue; back on, video waits for a key frame. */
+  @JvmStatic external fun setVideoEnabled(session: Long, on: Boolean)
   /** The caption and superimpose planes shown now (Media.swift `CaptionPayload`). */
   @JvmStatic external fun captions(session: Long): ByteArray?
   /** PNG of a service's broadcaster logo; `onid` < 0: any network. */

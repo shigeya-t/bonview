@@ -22,6 +22,8 @@ void bv_session_set_volume(int64_t session, float volume, bool muted);
 void bv_session_select_caption_language(int64_t session, int32_t index);
 /// 0 main + sub, 1 main, 2 sub (DualMonoMode).
 void bv_session_set_dual_mono(int64_t session, int32_t mode);
+/// Decode video or not (audio and captions continue); resuming waits for a key frame.
+void bv_session_set_video_enabled(int64_t session, bool on);
 /// The caption and superimpose planes shown now (JSON, malloc'd).
 char *bv_session_captions(int64_t session, size_t *length);
 /// PNG of a service's broadcaster logo (malloc'd), or NULL; onid < 0: any network.

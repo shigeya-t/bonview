@@ -6,6 +6,11 @@
        runtime permission (Nearby devices). Older versions grant it with INTERNET. -->
   <uses-permission android:name="android.permission.ACCESS_LOCAL_NETWORK" />
 
+  <!-- Background playback: a media playback foreground service with a media session notification
+       (exempt from the notification permission). -->
+  <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+  <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
+
   <!-- OpenGL ES 3.0 draws the video. -->
   <uses-feature android:glEsVersion="0x00030000" android:required="true" />
 
@@ -19,11 +24,21 @@
       android:name=".MainActivity"
       android:exported="true"
       android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden"
+      android:supportsPictureInPicture="true"
       android:windowSoftInputMode="adjustResize">
       <intent-filter>
         <action android:name="android.intent.action.MAIN" />
         <category android:name="android.intent.category.LAUNCHER" />
       </intent-filter>
     </activity>
+
+    <service
+      android:name=".PlaybackService"
+      android:exported="false"
+      android:foregroundServiceType="mediaPlayback" />
+
+    <receiver
+      android:name=".MediaActionReceiver"
+      android:exported="false" />
   </application>
 </manifest>

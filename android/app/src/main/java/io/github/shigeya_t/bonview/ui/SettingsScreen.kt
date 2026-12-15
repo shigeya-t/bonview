@@ -55,6 +55,7 @@ fun SettingsScreen(
   val profiles by model.profiles.collectAsState()
   val scanned by model.scanned.collectAsState()
   val autoGrab by model.epgAutoGrab.collectAsState()
+  val backgroundPlayback by model.backgroundPlayback.collectAsState()
   val currentId by model.currentProfileId.collectAsState()
   val state by model.state.collectAsState()
   Scaffold(
@@ -121,6 +122,22 @@ fun SettingsScreen(
         }
         GuideGrabStatus(model, Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
         SettingsRow("番組表を消去", null, enabled = true, onClick = model::clearEpg)
+      }
+      HorizontalDivider()
+      SectionHeader("再生")
+      Row(
+        Modifier.fillMaxWidth().clickable { model.setBackgroundPlayback(!backgroundPlayback) }
+          .padding(horizontal = 16.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+      ) {
+        Column(Modifier.weight(1f)) {
+          Text("バックグラウンドで音声を再生")
+          Text(
+            "ほかのアプリに切り替えたり画面を消したりしても音声を再生し続けます。ホーム画面に戻ると、映像は小さなウインドウ（ピクチャー・イン・ピクチャー）で表示します",
+            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+          )
+        }
+        Switch(checked = backgroundPlayback, onCheckedChange = model::setBackgroundPlayback)
       }
       HorizontalDivider()
       SectionHeader("情報")

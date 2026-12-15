@@ -2,6 +2,7 @@ package io.github.shigeya_t.bonview.ui
 
 import android.app.Activity
 import android.content.res.Configuration
+import android.graphics.Rect
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -25,6 +26,7 @@ import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.ClosedCaption
 import androidx.compose.material.icons.filled.ClosedCaptionDisabled
 import androidx.compose.material.icons.filled.DateRange
+import androidx.compose.material.icons.filled.PictureInPictureAlt
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -46,6 +48,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -74,6 +78,8 @@ fun PlayerScreen(
   onRequestLocalNetwork: () -> Unit,
   onGuide: () -> Unit,
   onScan: () -> Unit,
+  onPictureInPicture: (() -> Unit)?,
+  onVideoBounds: (Rect) -> Unit,
 ) {
   val state by model.state.collectAsState()
   val localNetwork by model.localNetworkAllowed.collectAsState()
@@ -84,11 +90,16 @@ fun PlayerScreen(
   val captionStyle by model.captionStyle.collectAsState()
   // Here, not in the portrait layout, so it survives a turn to landscape and back.
   var panelTab by rememberSaveable { mutableIntStateOf(0) }
+  val playing = state.connection == Connection.CONNECTING || state.connection == Connection.CONNECTED
   val landscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
   FullScreen(landscape)
+  val reportBounds = Modifier.onGloballyPositioned { c ->
+    val b = c.boundsInWindow()
+    onVideoBounds(Rect(b.left.toInt(), b.top.toInt(), b.right.toInt(), b.bottom.toInt()))
+  }
 
   if (landscape) {
-    Box(Modifier.fillMaxSize().background(Color.Black)) {
+    Box(Modifier.fillMaxSize().background(Color.Black).then(reportBounds)) {
       VideoSurface(model.session, Modifier.fillMaxSize())
       CaptionLayer(captions, showCaptions, captionStyle, state.videoWidth, state.videoHeight, Modifier.fillMaxSize())
       VideoOverlay(state, model, localNetwork, onRequestLocalNetwork, Modifier.align(Alignment.Center))
@@ -118,6 +129,11 @@ fun PlayerScreen(
               contentDescription = if (showCaptions) "字幕を隠す" else "字幕を表示",
             )
           }
+          if (onPictureInPicture != null && playing) {
+            IconButton(onClick = onPictureInPicture) {
+              Icon(Icons.Filled.PictureInPictureAlt, contentDescription = "ピクチャー・イン・ピクチャー")
+            }
+          }
           IconButton(onClick = onGuide) { Icon(Icons.Filled.DateRange, contentDescription = "番組表") }
           IconButton(onClick = onSettings) { Icon(Icons.Filled.Settings, contentDescription = "設定") }
         },
@@ -125,7 +141,7 @@ fun PlayerScreen(
     },
   ) { padding ->
     Column(Modifier.padding(padding).fillMaxSize()) {
-      Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).background(Color.Black)) {
+      Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).background(Color.Black).then(reportBounds)) {
         VideoSurface(model.session, Modifier.fillMaxSize())
         CaptionLayer(captions, showCaptions, captionStyle, state.videoWidth, state.videoHeight, Modifier.fillMaxSize())
         VideoOverlay(state, model, localNetwork, onRequestLocalNetwork, Modifier.align(Alignment.Center))
@@ -173,8 +189,10 @@ private fun VideoOverlay(
   onRequestLocalNetwork: () -> Unit,
   modifier: Modifier,
 ) {
+  val stopped by model.stopped.collectAsState()
   val message: String? = when {
     !localNetwork -> "BonDriver サーバーに接続するには、ローカル ネットワークへのアクセス（付近のデバイス）を許可してください。"
+    stopped && state.connection == Connection.IDLE -> "再生を停止しました"
     state.connection == Connection.CONNECTING -> "接続中…"
     state.connection == Connection.FAILED -> state.error ?: "接続できません"
     state.locked -> "チャンネルがロックされています（他のクライアントが使用中）"
@@ -191,6 +209,8 @@ private fun VideoOverlay(
     Text(message, color = Color.White, textAlign = TextAlign.Center)
     if (!localNetwork) {
       Button(onClick = onRequestLocalNetwork) { Text("許可する") }
+    } else if (stopped && state.connection == Connection.IDLE) {
+      Button(onClick = model::play) { Text("再生") }
     } else if (state.connection == Connection.FAILED) {
       Button(onClick = model::connect) { Text("再接続") }
     }

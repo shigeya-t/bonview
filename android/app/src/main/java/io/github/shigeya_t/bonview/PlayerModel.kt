@@ -1,8 +1,10 @@
 package io.github.shigeya_t.bonview
 
 import android.app.Application
+import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
@@ -41,8 +43,22 @@ class PlayerModel(application: Application) : AndroidViewModel(application) {
   private val _muted = MutableStateFlow(false)
   val muted: StateFlow<Boolean> = _muted.asStateFlow()
 
-  /** The app is in the foreground: stay connected. */
+  /** The app is in the foreground (or plays in the background): stay connected. */
   private var active = false
+
+  /** The user stopped playback (notification, headset, PiP window): don't reconnect on return. */
+  private var userStopped = false
+  /** Playback was stopped (by the user or another app taking the sound): offer to play again. */
+  private val _stopped = MutableStateFlow(false)
+  val stopped: StateFlow<Boolean> = _stopped.asStateFlow()
+  /** A call or an alarm has the sound for now. */
+  private var focusMuted = false
+
+  private val _backgroundPlayback = MutableStateFlow(settings.backgroundPlayback)
+  val backgroundPlayback: StateFlow<Boolean> = _backgroundPlayback.asStateFlow()
+
+  val isPlaying: Boolean
+    get() = _state.value.connection.let { it == SessionState.Connection.CONNECTING || it == SessionState.Connection.CONNECTED }
 
   /** Android 17+: the user allowed access to the local network (always true before). */
   private val _localNetworkAllowed = MutableStateFlow(true)
@@ -98,7 +114,10 @@ class PlayerModel(application: Application) : AndroidViewModel(application) {
   /** The user stopped a grab: no automatic one until the next connection. */
   private var grabCancelled = false
 
+  val controls = MediaControls(application, this)
+
   init {
+    MediaControls.current = controls
     NativeCore.setVolume(session, _volume.value, false)
     loadChannels()
     viewModelScope.launch {
@@ -109,6 +128,7 @@ class PlayerModel(application: Application) : AndroidViewModel(application) {
           val new = SessionState.parse(String(bytes, Charsets.UTF_8))
           _state.value = new
           stateChanged(old, new)
+          controls.update(new)
         }
         val now = System.currentTimeMillis()
         if (now / 60_000 != lastMinute) {
@@ -177,17 +197,60 @@ class PlayerModel(application: Application) : AndroidViewModel(application) {
 
   // MARK: - Lifecycle
 
+  /** The activity is started (on screen, also as a PiP window). */
+  private var visible = false
+
+  /** The app came to the foreground: connect, unless the user stopped playback. */
   fun start() {
     active = true
-    if (_state.value.connection == SessionState.Connection.IDLE) connect()
+    visible = true
+    setVideoVisible(true)
+    if (_state.value.connection == SessionState.Connection.IDLE && !userStopped) connect()
   }
 
-  fun stop() {
+  /**
+   * The app was left, the screen turned off or the PiP window was closed: keep the sound going
+   * (`keepPlaying`, background playback) or release the tuner.
+   */
+  fun leave(keepPlaying: Boolean) {
+    visible = false
+    if (keepPlaying && isPlaying) {
+      setVideoVisible(false)
+    } else {
+      active = false
+      controls.stopService()
+      NativeCore.disconnect(session)
+    }
+  }
+
+  /** Nothing shows the picture (playing in the background): decode the sound only. */
+  fun setVideoVisible(visible: Boolean) = NativeCore.setVideoEnabled(session, visible)
+
+  /** Stop from the media controls; live TV can't pause, so the stream is released. */
+  fun stopPlayback(byUser: Boolean) {
+    if (!isPlaying) return
+    if (byUser) userStopped = true
+    _stopped.value = true
     active = false
     NativeCore.disconnect(session)
   }
 
+  /** Play from the media controls or the stopped overlay. */
+  fun play() {
+    // Not from the background: a foreground service can't be started there to keep it playing.
+    if (!visible) return
+    active = true
+    if (!isPlaying) connect()
+  }
+
+  fun setBackgroundPlayback(on: Boolean) {
+    _backgroundPlayback.value = on
+    settings.backgroundPlayback = on
+  }
+
   override fun onCleared() {
+    controls.release()
+    if (MediaControls.current === controls) MediaControls.current = null
     NativeCore.destroy(session)
   }
 
@@ -196,7 +259,27 @@ class PlayerModel(application: Application) : AndroidViewModel(application) {
   fun connect() {
     if (!_localNetworkAllowed.value) return
     val profile = currentProfile ?: return
+    userStopped = false
+    _stopped.value = false
     NativeCore.connect(session, profile.toNativeJson())
+  }
+
+  /** Next / previous channel in the list (the BonDriver's channels before a scan). */
+  fun stepChannel(delta: Int) {
+    val s = _state.value
+    if (s.connection != SessionState.Connection.CONNECTED) return
+    val list = visibleEntries
+    if (list.isNotEmpty()) {
+      val i = list.indexOfFirst {
+        it.channel.space == s.current?.space && it.channel.channel == s.current.index && it.service.id == s.selectedService
+      }
+      tune(if (i < 0) list.first() else list[(i + delta).mod(list.size)])
+      return
+    }
+    val all = s.spaces.flatMap { it.channels }
+    if (all.isEmpty()) return
+    val i = all.indexOfFirst { it.space == s.current?.space && it.index == s.current.index }
+    tune(if (i < 0) all.first() else all[(i + delta).mod(all.size)])
   }
 
   fun tune(channel: SessionState.Channel, service: Int? = null) {
@@ -248,16 +331,34 @@ class PlayerModel(application: Application) : AndroidViewModel(application) {
 
   fun logo(entry: ChannelEntry): ImageBitmap? = logo(entry.channel.originalNetworkId, entry.service.id)
 
+  /** The logo of the service being watched (media session artwork). */
+  fun currentLogo(): Bitmap? {
+    val s = _state.value
+    val sid = s.selectedService ?: return null
+    val onid = _entries.value.firstOrNull {
+      it.channel.space == s.current?.space && it.channel.channel == s.current.index && it.service.id == sid
+    }?.channel?.originalNetworkId
+    return logo(onid, sid)?.asAndroidBitmap()
+  }
+
   fun setVolume(volume: Float) {
     _volume.value = volume
     settings.volume = volume
-    NativeCore.setVolume(session, volume, _muted.value)
+    applyVolume()
   }
 
   fun toggleMute() {
     _muted.value = !_muted.value
-    NativeCore.setVolume(session, _volume.value, _muted.value)
+    applyVolume()
   }
+
+  fun setFocusMuted(muted: Boolean) {
+    if (focusMuted == muted) return
+    focusMuted = muted
+    applyVolume()
+  }
+
+  private fun applyVolume() = NativeCore.setVolume(session, _volume.value, _muted.value || focusMuted)
 
   // MARK: - Servers
 

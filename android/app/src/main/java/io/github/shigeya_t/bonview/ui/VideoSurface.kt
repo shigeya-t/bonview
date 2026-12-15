@@ -44,8 +44,9 @@ fun VideoSurface(session: Long, modifier: Modifier = Modifier) {
   DisposableEffect(lifecycle) {
     val observer = LifecycleEventObserver { _, event ->
       when (event) {
-        Lifecycle.Event.ON_RESUME -> holder[0]?.onResume()
-        Lifecycle.Event.ON_PAUSE -> holder[0]?.onPause()
+        // Started / stopped rather than resumed / paused: a PiP window shows a paused activity.
+        Lifecycle.Event.ON_START -> holder[0]?.onResume()
+        Lifecycle.Event.ON_STOP -> holder[0]?.onPause()
         else -> {}
       }
     }
