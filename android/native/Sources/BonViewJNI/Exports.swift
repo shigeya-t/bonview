@@ -77,6 +77,12 @@ public func bv_session_set_dual_mono(_ handle: Int64, _ mode: Int32) {
     session(handle)?.setDualMono(DualMonoMode(rawValue: mode) ?? .both)
 }
 
+/// Stop decoding video while nothing shows it (in the background); audio and captions go on.
+@_cdecl("bv_session_set_video_enabled")
+public func bv_session_set_video_enabled(_ handle: Int64, _ on: Bool) {
+    session(handle)?.player.setVideoEnabled(on)
+}
+
 @_cdecl("bv_session_captions")
 public func bv_session_captions(_ handle: Int64, _ length: UnsafeMutablePointer<Int>?) -> UnsafeMutablePointer<CChar>? {
     mallocCopy(session(handle)?.captionsJSON(), length)

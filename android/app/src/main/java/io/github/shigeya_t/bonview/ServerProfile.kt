@@ -179,6 +179,13 @@ class Settings(context: Context) {
       prefs.edit().putString("captionStyle", value).apply()
     }
 
+  /** Keep playing the sound when the app is left (and show the picture in a PiP window): as on iOS. */
+  var backgroundPlayback: Boolean
+    get() = prefs.getBoolean("backgroundPlayback", true)
+    set(value) {
+      prefs.edit().putBoolean("backgroundPlayback", value).apply()
+    }
+
   var volume: Float
     get() = prefs.getFloat("volume", 1f)
     set(value) {
