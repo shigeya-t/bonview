@@ -52,6 +52,14 @@ import TSCore
         return text.contains(" \(name) ")
     }
 
+    /// 3 s of 1440×1080i MPEG-2 (4:3 pixels) with AAC stereo, like a terrestrial HD channel.
+    static let mpeg2iArguments = [
+        "-f", "lavfi", "-i", "testsrc2=size=1440x1080:rate=30000/1001",
+        "-f", "lavfi", "-i", "sine=frequency=440:sample_rate=48000", "-t", "3",
+        "-vf", "setsar=4/3,setfield=tff", "-c:v", "mpeg2video", "-b:v", "12M", "-flags", "+ilme+ildct",
+        "-c:a", "aac", "-ac", "2",
+    ]
+
     struct Result {
         var frames = 0
         var size = (width: 0, height: 0)
@@ -140,12 +148,7 @@ import TSCore
     #endif
 
     @Test(.enabled(if: canMake("mpeg2i"))) func mpeg2InterlacedDeinterlacedToFieldRate() throws {
-        let url = try Self.makeTS("mpeg2i", [
-            "-f", "lavfi", "-i", "testsrc2=size=1440x1080:rate=30000/1001",
-            "-f", "lavfi", "-i", "sine=frequency=440:sample_rate=48000", "-t", "3",
-            "-vf", "setsar=4/3,setfield=tff", "-c:v", "mpeg2video", "-b:v", "12M", "-flags", "+ilme+ildct",
-            "-c:a", "aac", "-ac", "2",
-        ])
+        let url = try Self.makeTS("mpeg2i", Self.mpeg2iArguments)
         let r = try Self.decode(url, hardware: true, deinterlace: .fieldRate)
         #expect(r.videoCodec.hasPrefix("mpeg2video"))
         #expect(r.size == (1440, 1080))
