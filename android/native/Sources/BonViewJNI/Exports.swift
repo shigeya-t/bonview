@@ -1,15 +1,35 @@
 #if os(Android)
 import Android
 import CFFmpeg
+import CoreSupport
 import PlaybackCore
 
-// The C ABI behind CBonViewJNI/jni.c (declared in bonview_jni.h). A session handle is a retained
-// `Session` pointer.
+// The C ABI behind CBonViewJNI/jni.c (declared in bonview_jni.h).
+//
+// A session handle is a number from `Sessions`, never a pointer: the app may still call in after
+// `destroy` (the GL thread draws until its surface goes, a media button arrives late), and such a
+// call must find nothing rather than freed memory. Handles are never reused, and each call holds a
+// strong reference while it runs, so a `destroy` on another thread can't free the session under it.
 
-private func session(_ handle: Int64) -> Session? {
-    guard let p = UnsafeRawPointer(bitPattern: Int(handle)) else { return nil }
-    return Unmanaged<Session>.fromOpaque(p).takeUnretainedValue()
+private enum Sessions {
+    private static let lock = Lock()
+    nonisolated(unsafe) private static var table: [Int64: Session] = [:]
+    nonisolated(unsafe) private static var last: Int64 = 0
+
+    static func add(_ s: Session) -> Int64 {
+        lock.withLock {
+            last += 1
+            table[last] = s
+            return last
+        }
+    }
+
+    static func get(_ handle: Int64) -> Session? { lock.withLock { table[handle] } }
+
+    static func remove(_ handle: Int64) -> Session? { lock.withLock { table.removeValue(forKey: handle) } }
 }
+
+private func session(_ handle: Int64) -> Session? { Sessions.get(handle) }
 
 private func bytes(_ p: UnsafePointer<CChar>?, _ length: Int) -> [UInt8]? {
     guard let p, length >= 0 else { return nil }
@@ -27,15 +47,13 @@ private func mallocCopy(_ bytes: [UInt8]?, _ length: UnsafeMutablePointer<Int>?)
 @_cdecl("bv_session_create")
 public func bv_session_create(_ storage: UnsafePointer<CChar>?, _ length: Int) -> Int64 {
     let dir = String(decoding: bytes(storage, length) ?? [], as: UTF8.self)
-    return Int64(Int(bitPattern: Unmanaged.passRetained(Session(storage: dir)).toOpaque()))
+    return Sessions.add(Session(storage: dir))
 }
 
 @_cdecl("bv_session_destroy")
 public func bv_session_destroy(_ handle: Int64) {
-    guard let p = UnsafeRawPointer(bitPattern: Int(handle)) else { return }
-    let s = Unmanaged<Session>.fromOpaque(p)
-    s.takeUnretainedValue().disconnect()
-    s.release()
+    // Later calls with this handle do nothing; the session goes once calls still running return.
+    Sessions.remove(handle)?.disconnect()
 }
 
 @_cdecl("bv_session_connect")
