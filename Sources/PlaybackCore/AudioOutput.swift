@@ -48,13 +48,16 @@ public final class SilentAudioOutput: AudioOutput, @unchecked Sendable {
             let start = monotonicNanoseconds()
             var done: Int64 = 0
             while lock.withLock({ running }) {
-                let due = (monotonicNanoseconds() - start) * Int64(sampleRate) / 1_000_000_000
+                let now = monotonicNanoseconds()
+                let due = (now - start) * Int64(sampleRate) / 1_000_000_000
                 while done < due {
                     let n = Int(min(Int64(chunk), due - done))
                     render(buffer, n)
                     done += Int64(n)
                 }
-                lock.withLock { rendered = done; renderedAt = monotonicNanoseconds() }
+                // Frame `due` is played at `now`; the time after rendering would put the clock
+                // back by however long rendering took.
+                lock.withLock { rendered = done; renderedAt = now }
                 WorkerThread.sleep(seconds: 0.005)
             }
             stopped.lock(); threadDone = true; stopped.broadcast(); stopped.unlock()
