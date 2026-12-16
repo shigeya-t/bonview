@@ -90,11 +90,12 @@ class MediaControls(private val context: Context, private val model: PlayerModel
   // POST_NOTIFICATIONS, like the foreground service's own (see AndroidManifest.xml).
   @SuppressLint("NotificationPermission")
   fun update(s: SessionState) {
-    val nowPlaying = s.connection == Connection.CONNECTING || s.connection == Connection.CONNECTED
+    val nowPlaying = s.isPlaying
+    val streaming = s.connection == Connection.CONNECTED || s.connection == Connection.FILE
     if (nowPlaying) acquireFocus() else releaseFocus()
 
-    val channel = s.currentService?.name ?: s.current?.name ?: ""
-    val event = if (s.connection == Connection.CONNECTED && !s.tuning) s.present else null
+    val channel = s.currentService?.name ?: s.current?.name ?: s.fileName ?: ""
+    val event = if (streaming && !s.tuning) s.present else null
     val key = "${s.connection}|$channel|${event?.id}|${event?.title}|${s.logoVersion}"
     if (key == lastKey) return
     lastKey = key
@@ -118,7 +119,7 @@ class MediaControls(private val context: Context, private val model: PlayerModel
     session.setMetadata(metadata.build())
 
     val state = when (s.connection) {
-      Connection.CONNECTED -> PlaybackState.STATE_PLAYING
+      Connection.CONNECTED, Connection.FILE -> PlaybackState.STATE_PLAYING
       Connection.CONNECTING -> PlaybackState.STATE_BUFFERING
       Connection.FAILED -> PlaybackState.STATE_ERROR
       Connection.IDLE -> PlaybackState.STATE_STOPPED
@@ -129,7 +130,7 @@ class MediaControls(private val context: Context, private val model: PlayerModel
           PlaybackState.ACTION_PLAY or PlaybackState.ACTION_PAUSE or PlaybackState.ACTION_PLAY_PAUSE or
             PlaybackState.ACTION_STOP or PlaybackState.ACTION_SKIP_TO_NEXT or PlaybackState.ACTION_SKIP_TO_PREVIOUS,
         )
-        .setState(state, position, if (s.connection == Connection.CONNECTED) 1f else 0f, SystemClock.elapsedRealtime())
+        .setState(state, position, if (streaming) 1f else 0f, SystemClock.elapsedRealtime())
         // Not the error text: it can hold the server's address, and the media session is visible
         // to other apps (controllers, the lock screen).
         .apply { if (s.connection == Connection.FAILED) setErrorMessage("接続できません") }

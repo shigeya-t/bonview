@@ -36,6 +36,14 @@ static void j_connect(JNIEnv *env, jclass cls, jlong s, jbyteArray json) {
 }
 
 static void j_disconnect(JNIEnv *env, jclass cls, jlong s) { bv_session_disconnect(s); }
+
+static void j_play_file(JNIEnv *env, jclass cls, jlong s, jint fd, jbyteArray name) {
+    // The session owns the descriptor either way: without the name it plays unnamed.
+    jsize n = (*env)->GetArrayLength(env, name);
+    jbyte *bytes = (*env)->GetByteArrayElements(env, name, NULL);
+    bv_session_play_file(s, fd, bytes ? (const char *)bytes : "", bytes ? (size_t)n : 0);
+    if (bytes) (*env)->ReleaseByteArrayElements(env, name, bytes, JNI_ABORT);
+}
 static void j_tune(JNIEnv *env, jclass cls, jlong s, jint space, jint ch, jint service) { bv_session_tune(s, space, ch, service); }
 static void j_select_service(JNIEnv *env, jclass cls, jlong s, jint service) { bv_session_select_service(s, service); }
 static void j_select_audio(JNIEnv *env, jclass cls, jlong s, jint index) { bv_session_select_audio(s, index); }
@@ -117,6 +125,7 @@ static const JNINativeMethod methods[] = {
     {"destroy", "(J)V", (void *)j_destroy},
     {"connect", "(J[B)V", (void *)j_connect},
     {"disconnect", "(J)V", (void *)j_disconnect},
+    {"playFile", "(JI[B)V", (void *)j_play_file},
     {"tune", "(JIII)V", (void *)j_tune},
     {"selectService", "(JI)V", (void *)j_select_service},
     {"selectAudio", "(JI)V", (void *)j_select_audio},

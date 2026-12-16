@@ -131,7 +131,7 @@ fun PlayerScreen(
   val captionStyle by model.captionStyle.collectAsState()
   // Here, not in the portrait layout, so it survives a turn to landscape and back.
   var panelTab by rememberSaveable { mutableIntStateOf(0) }
-  val playing = state.connection == Connection.CONNECTING || state.connection == Connection.CONNECTED
+  val playing = state.isPlaying
   val configuration = LocalConfiguration.current
   val landscape = configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
   // Tablets (and unfolded foldables) keep the panel beside the picture in landscape, as on an
@@ -244,7 +244,7 @@ fun PlayerScreen(
       TopAppBar(
         title = {
           Text(
-            state.currentService?.name ?: state.current?.name ?: "BonView",
+            state.currentService?.name ?: state.current?.name ?: state.fileName ?: "BonView",
             maxLines = 1, overflow = TextOverflow.Ellipsis,
           )
         },
@@ -326,7 +326,7 @@ private fun FullScreenInfo(state: SessionState, onExit: () -> Unit, modifier: Mo
   ) {
     Column(Modifier.weight(1f).padding(top = 8.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
       Text(
-        state.currentService?.name ?: state.current?.name ?: "BonView",
+        state.currentService?.name ?: state.current?.name ?: state.fileName ?: "BonView",
         color = Color.White, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis,
       )
       state.present?.let { p ->
@@ -681,6 +681,7 @@ private fun ServerBar(state: SessionState, model: PlayerModel, onSettings: () ->
   var open by remember { mutableStateOf(false) }
   val (color, text) = when (state.connection) {
     Connection.CONNECTED -> Color(0xFF34C759) to "接続済み"
+    Connection.FILE -> Color(0xFF34C759) to "ファイル再生中"
     Connection.CONNECTING -> Color(0xFFFF9500) to "接続中…"
     Connection.FAILED -> MaterialTheme.colorScheme.error to "接続エラー"
     Connection.IDLE -> Color.Gray to if (stopped) "停止中" else "未接続"
@@ -692,7 +693,8 @@ private fun ServerBar(state: SessionState, model: PlayerModel, onSettings: () ->
     ) {
       Icon(Icons.Filled.Dns, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(20.dp))
       Text(
-        profiles.firstOrNull { it.id == currentId }?.displayName ?: "サーバー未登録",
+        state.fileName.takeIf { state.connection == Connection.FILE }
+          ?: profiles.firstOrNull { it.id == currentId }?.displayName ?: "サーバー未登録",
         style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis,
         modifier = Modifier.weight(1f, fill = false),
       )
@@ -714,9 +716,9 @@ private fun ServerBar(state: SessionState, model: PlayerModel, onSettings: () ->
         )
       }
       HorizontalDivider()
-      if (state.connection == Connection.CONNECTED || state.connection == Connection.CONNECTING) {
+      if (state.isPlaying) {
         DropdownMenuItem(
-          text = { Text("切断") }, leadingIcon = { Icon(Icons.Filled.LinkOff, contentDescription = null) },
+          text = { Text(if (state.connection == Connection.FILE) "停止" else "切断") }, leadingIcon = { Icon(Icons.Filled.LinkOff, contentDescription = null) },
           onClick = { open = false; model.stopPlayback(byUser = true) },
         )
       } else {

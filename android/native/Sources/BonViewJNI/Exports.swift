@@ -67,6 +67,17 @@ public func bv_session_disconnect(_ handle: Int64) {
     session(handle)?.disconnect()
 }
 
+/// Plays a recorded TS from `fd` (owned by the session from now on); `name` (UTF-8) is shown.
+@_cdecl("bv_session_play_file")
+public func bv_session_play_file(_ handle: Int64, _ fd: Int32, _ name: UnsafePointer<CChar>?, _ length: Int) {
+    guard fd >= 0 else { return }
+    guard let s = session(handle) else {
+        close(fd)
+        return
+    }
+    s.playFile(fd: fd, name: String(decoding: bytes(name, length) ?? [], as: UTF8.self))
+}
+
 @_cdecl("bv_session_tune")
 public func bv_session_tune(_ handle: Int64, _ space: Int32, _ channel: Int32, _ service: Int32) {
     guard space >= 0, channel >= 0 else { return }

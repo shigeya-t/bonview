@@ -8,6 +8,8 @@ data class SessionState(
   val version: Long = 0,
   val connection: Connection = Connection.IDLE,
   val error: String? = null,
+  /** The recorded TS playing while [connection] is [Connection.FILE]. */
+  val fileName: String? = null,
   val tunerName: String = "",
   val spaces: List<Space> = emptyList(),
   val current: Channel? = null,
@@ -44,7 +46,12 @@ data class SessionState(
   /** Some broadcaster logo is known: lists keep space for them. */
   val hasLogos: Boolean = false,
 ) {
-  enum class Connection { IDLE, CONNECTING, CONNECTED, FAILED }
+  /** [FILE]: a recorded TS the user picked plays instead of a server (no channels, tuning or guide grab). */
+  enum class Connection { IDLE, CONNECTING, CONNECTED, FAILED, FILE }
+
+  /** Something plays (or is about to): background playback, PiP and the media session follow it. */
+  val isPlaying: Boolean
+    get() = connection == Connection.CONNECTING || connection == Connection.CONNECTED || connection == Connection.FILE
 
   data class Space(val index: Int, val name: String, val channels: List<Channel>)
   data class Channel(val space: Int, val index: Int, val name: String)
@@ -109,9 +116,11 @@ data class SessionState(
           "connecting" -> Connection.CONNECTING
           "connected" -> Connection.CONNECTED
           "failed" -> Connection.FAILED
+          "file" -> Connection.FILE
           else -> Connection.IDLE
         },
         error = o.optStringOrNull("error"),
+        fileName = o.optStringOrNull("fileName"),
         tunerName = o.optString("tunerName"),
         spaces = o.optJSONArray("spaces").objects().map { s ->
           Space(s.getInt("index"), s.getString("name"), s.optJSONArray("channels").objects().map(::channel))

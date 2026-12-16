@@ -58,9 +58,9 @@ class MainActivity : ComponentActivity() {
         onVideoBounds = { videoBounds.value = it },
       )
     }
-    // Watching TV: keep the screen on while connected (as on iOS), not while stopped.
+    // Watching TV: keep the screen on while connected or playing a file (as on iOS), not while stopped.
     lifecycleScope.launch {
-      model.state.map { it.connection == Connection.CONNECTED }.distinctUntilChanged().collect { on ->
+      model.state.map { it.connection == Connection.CONNECTED || it.connection == Connection.FILE }.distinctUntilChanged().collect { on ->
         if (on) {
           window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         } else {
