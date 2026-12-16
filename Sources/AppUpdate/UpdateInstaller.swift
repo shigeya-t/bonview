@@ -70,7 +70,8 @@ public struct UpdateInstaller: Sendable {
         }
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent("BonView-update-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        let destination = dir.appendingPathComponent(item.url.lastPathComponent.isEmpty ? "update.zip" : item.url.lastPathComponent)
+        // A fixed name: the URL's last component could be "..", "." or empty.
+        let destination = dir.appendingPathComponent("update.zip")
         let downloader = Downloader(destination: destination, expectedSize: item.size, progress: progress)
         do {
             return try await downloader.run(item.url)

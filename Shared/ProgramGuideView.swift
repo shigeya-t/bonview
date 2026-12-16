@@ -48,7 +48,13 @@ struct ProgramGuideView: View {
     /// Start (04:00 JST) of the broadcast day containing `date`.
     static func broadcastDay(_ date: Date) -> Date { AribTime.broadcastDayStart(for: date) }
 
-    private var now: Date { model.programClock ?? Date() }
+    private var now: Date { Self.clock(model) }
+
+    /// The broadcast clock, or without one (not connected, no TOT yet) this Mac's clock, both to
+    /// the minute: work keyed on it (the search) must not see a new value on every redraw.
+    static func clock(_ model: AppModel) -> Date {
+        model.programClock ?? Date(timeIntervalSinceReferenceDate: (Date().timeIntervalSinceReferenceDate / 60).rounded(.down) * 60)
+    }
     private var dayStart: Date { Self.calendar.date(byAdding: .day, value: dayOffset, to: Self.broadcastDay(now))! }
     private var dayEnd: Date { dayStart.addingTimeInterval(24 * 3600) }
 
@@ -324,7 +330,8 @@ private struct GuideSearchResults: View {
     }
 
     var body: some View {
-        let now = model.programClock ?? Date()
+        // To the minute: with `Date()` here, each result would redraw with a new key and search again.
+        let now = ProgramGuideView.clock(model)
         let key = Key(search: search, entries: entries.map(\.id), revision: model.epgRevision, now: now)
         Group {
             // The previous result stays until the task below replaces it (no blank frame each time
