@@ -73,9 +73,11 @@ struct SessionState: Encodable {
     }
 
     var version: Int64 = 0
-    /// idle, connecting, connected, failed
+    /// idle, connecting, connected, failed, or file (a recorded TS playing: FilePlayback.swift)
     var connection = "idle"
     var error: String?
+    /// The file playing while `connection` is "file".
+    var fileName: String?
     var tunerName = ""
     var spaces: [Space] = []
     var current: Channel?

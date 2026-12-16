@@ -15,6 +15,11 @@ object NativeCore {
   /** Connects asynchronously; see [ServerProfile.toNativeJson]. */
   @JvmStatic external fun connect(session: Long, json: ByteArray)
   @JvmStatic external fun disconnect(session: Long)
+  /**
+   * Plays a recorded TS at real-time pace instead of a server (FilePlayback.swift); the state's connection
+   * is then "file". `fd` belongs to the native session from now on (it closes it); `name` (UTF-8) is shown.
+   */
+  @JvmStatic external fun playFile(session: Long, fd: Int, name: ByteArray)
   /** `service` < 0: the last one watched there, or the first. */
   @JvmStatic external fun tune(session: Long, space: Int, channel: Int, service: Int)
   @JvmStatic external fun selectService(session: Long, service: Int)

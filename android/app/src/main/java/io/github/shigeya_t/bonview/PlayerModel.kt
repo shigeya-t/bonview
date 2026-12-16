@@ -3,6 +3,8 @@ package io.github.shigeya_t.bonview
 import android.app.Application
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.net.Uri
+import android.provider.OpenableColumns
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.asImageBitmap
@@ -61,7 +63,7 @@ class PlayerModel(application: Application) : AndroidViewModel(application) {
   val backgroundPlayback: StateFlow<Boolean> = _backgroundPlayback.asStateFlow()
 
   val isPlaying: Boolean
-    get() = _state.value.connection.let { it == SessionState.Connection.CONNECTING || it == SessionState.Connection.CONNECTED }
+    get() = _state.value.isPlaying
 
   /** Android 17+: the user allowed access to the local network (always true before). */
   private val _localNetworkAllowed = MutableStateFlow(true)
@@ -280,6 +282,29 @@ class PlayerModel(application: Application) : AndroidViewModel(application) {
     NativeCore.connect(session, profile.toNativeJson())
   }
 
+  /**
+   * Plays a recorded TS the user picked (as the Apple apps' 「TSファイルを再生…」), straight from where it
+   * is: the native session reads the descriptor. Returns an error message, or null when it started.
+   */
+  fun playFile(uri: Uri): String? {
+    val resolver = getApplication<Application>().contentResolver
+    val name = runCatching {
+      resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
+        if (c.moveToFirst()) c.getString(0) else null
+      }
+    }.getOrNull() ?: uri.lastPathSegment?.substringAfterLast('/') ?: "TS"
+    val fd = try {
+      resolver.openFileDescriptor(uri, "r")?.detachFd()
+    } catch (e: Exception) {
+      return e.message ?: "ファイルを開けません"
+    } ?: return "ファイルを開けません"
+    userStopped = false
+    _stopped.value = false
+    active = true
+    NativeCore.playFile(session, fd, name.toByteArray(Charsets.UTF_8))
+    return null
+  }
+
   /** Next / previous channel in the list (the BonDriver's channels before a scan). */
   fun stepChannel(delta: Int) {
     val s = _state.value
@@ -301,11 +326,22 @@ class PlayerModel(application: Application) : AndroidViewModel(application) {
   /** A physical channel: `service`, else the one last watched there (also in an earlier run), else the first. */
   fun tune(channel: SessionState.Channel, service: Int? = null) {
     val last = currentProfile?.let { settings.lastService(it.id, channel.space, channel.index) }
+    if (backToServer(channel.space, channel.index, service ?: last)) return
     NativeCore.tune(session, channel.space, channel.index, service ?: last ?: -1)
   }
 
   fun tune(entry: ChannelEntry) {
+    if (backToServer(entry.channel.space, entry.channel.channel, entry.service.id)) return
     NativeCore.tune(session, entry.channel.space, entry.channel.channel, entry.service.id)
+  }
+
+  /** A channel picked while a file plays: connect to the server again, which then tunes to it. */
+  private fun backToServer(space: Int, channel: Int, service: Int?): Boolean {
+    if (_state.value.connection != SessionState.Connection.FILE) return false
+    val profile = currentProfile ?: return true
+    settings.setLastChannel(profile.id, space, channel, service)
+    connect()
+    return true
   }
 
   fun selectService(id: Int) = NativeCore.selectService(session, id)

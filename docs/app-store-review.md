@@ -2,6 +2,7 @@
 
 TestFlight の外部テスト（[testflight-review.md](testflight-review.md)）の次の段階として、App Store に公開するための
 入力内容と確認事項をまとめます。審査メモ・デモ映像・「App のプライバシー」は TestFlight と共通なので、そちらを参照します。
+Android 版の Google Play への申請は [play-store-review.md](play-store-review.md) にまとめています。
 
 ## 1. 提出前のチェックリスト
 

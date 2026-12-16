@@ -23,6 +23,7 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.FileOpen
+import androidx.compose.material.icons.filled.Movie
 import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -86,6 +87,13 @@ fun SettingsScreen(
   val ffmpegVersion = remember { NativeCore.ffmpegVersion() }
   val context = LocalContext.current
   var importError by remember { mutableStateOf<String?>(null) }
+  var fileError by remember { mutableStateOf<String?>(null) }
+  // Recorded TS files have no dependable MIME type (video/mp2t, octet-stream, none): offer every file.
+  val tsPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+    if (uri == null) return@rememberLauncherForActivityResult
+    val error = model.playFile(uri)
+    if (error == null) onBack() else fileError = error
+  }
   val importer = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
     if (uri == null) return@rememberLauncherForActivityResult
     runCatching { readConfigFile(context, uri) }
@@ -99,6 +107,14 @@ fun SettingsScreen(
       title = { Text("設定ファイルを読み込めません") },
       text = { Text(message) },
       confirmButton = { TextButton(onClick = { importError = null }) { Text("OK") } },
+    )
+  }
+  fileError?.let { message ->
+    AlertDialog(
+      onDismissRequest = { fileError = null },
+      title = { Text("ファイルを再生できません") },
+      text = { Text(message) },
+      confirmButton = { TextButton(onClick = { fileError = null }) { Text("OK") } },
     )
   }
   Scaffold(
@@ -177,6 +193,21 @@ fun SettingsScreen(
         }
         GuideGrabStatus(model, Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
         SettingsRow("番組表を消去", null, enabled = true, onClick = model::clearEpg)
+      }
+      HorizontalDivider()
+      SectionHeader("ファイル")
+      Row(
+        Modifier.fillMaxWidth().clickable { tsPicker.launch(arrayOf("*/*")) }.padding(horizontal = 20.dp, vertical = 14.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
+      ) {
+        Icon(Icons.Filled.Movie, contentDescription = null)
+        Column {
+          Text("TSファイルを再生…")
+          Text(
+            "録画した .ts / .m2ts ファイルを、サーバーの代わりに再生します",
+            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+          )
+        }
       }
       HorizontalDivider()
       SectionHeader("再生")

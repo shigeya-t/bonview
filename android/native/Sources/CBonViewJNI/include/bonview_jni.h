@@ -14,6 +14,8 @@ void bv_session_destroy(int64_t session);
 /// Connects (asynchronously) with a JSON server description (see Session.swift).
 void bv_session_connect(int64_t session, const char *json, size_t length);
 void bv_session_disconnect(int64_t session);
+/// Plays a recorded TS from `fd`, which the session owns (and closes) from now on; `name` is shown.
+void bv_session_play_file(int64_t session, int32_t fd, const char *name, size_t length);
 /// service < 0: the last one watched on that channel, or the first.
 void bv_session_tune(int64_t session, int32_t space, int32_t channel, int32_t service);
 void bv_session_select_service(int64_t session, int32_t service);

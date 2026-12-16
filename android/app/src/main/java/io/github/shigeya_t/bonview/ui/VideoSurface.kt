@@ -68,11 +68,13 @@ private class VideoGLView(context: Context, session: Long) : GLSurfaceView(conte
 fun VideoSurface(model: PlayerModel, modifier: Modifier = Modifier) {
   val lifecycle = LocalLifecycleOwner.current.lifecycle
   val holder = remember { arrayOfNulls<VideoGLView>(1) }
-  val connected by model.stateOf { it.connection == SessionState.Connection.CONNECTED }
+  val playing by model.stateOf {
+    it.connection == SessionState.Connection.CONNECTED || it.connection == SessionState.Connection.FILE
+  }
   AndroidView(
     factory = { VideoGLView(it, model.session).also { v -> holder[0] = v } },
     modifier = modifier,
-    update = { it.setPlaying(connected) },
+    update = { it.setPlaying(playing) },
   )
   DisposableEffect(lifecycle) {
     val observer = LifecycleEventObserver { _, event ->
