@@ -217,6 +217,8 @@ public struct LogoStore: Sendable, Equatable, Codable {
         // `LogoPNG.complete` here.
         guard LogoPNG.dimensions(image.png) != nil else { return false }
         if logos[key]?[image.type] == image { return false }
+        // Untrusted input: logos of endless (network, logo ID) pairs are not kept.
+        guard logos[key] != nil || logos.count < Self.maxEntries else { return false }
         logos[key, default: [:]][image.type] = image
         return true
     }
@@ -225,16 +227,20 @@ public struct LogoStore: Sendable, Equatable, Codable {
     public mutating func setLogo(_ logoID: UInt16, originalNetworkID: UInt16, serviceID: UInt16) -> Bool {
         let key = ServiceKey(originalNetworkID: originalNetworkID, serviceID: serviceID)
         if services[key] == logoID { return false }
+        guard services[key] != nil || services.count < Self.maxEntries else { return false }
         services[key] = logoID
         return true
     }
+
+    /// Logos and services kept, each (all networks together carry a few hundred).
+    static let maxEntries = 4096
 
     /// Add everything from `other` (its data wins).
     public mutating func merge(_ other: LogoStore) {
         for (key, images) in other.logos {
             for image in images.values { add(image, for: key) }
         }
-        services.merge(other.services) { _, new in new }
+        for (key, id) in other.services { setLogo(id, originalNetworkID: key.originalNetworkID, serviceID: key.serviceID) }
     }
 
     public var allLogos: [Logo] {
@@ -272,7 +278,9 @@ public struct LogoStore: Sendable, Equatable, Codable {
         for l in try c.decodeIfPresent([Logo].self, forKey: .logos) ?? [] {
             for i in l.images { add(i, for: l.key) }
         }
-        for s in try c.decodeIfPresent([Service].self, forKey: .services) ?? [] { services[s.key] = s.logoID }
+        for s in try c.decodeIfPresent([Service].self, forKey: .services) ?? [] {
+            setLogo(s.logoID, originalNetworkID: s.key.originalNetworkID, serviceID: s.key.serviceID)
+        }
     }
 
     public func encode(to encoder: Encoder) throws {

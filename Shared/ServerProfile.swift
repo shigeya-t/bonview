@@ -57,11 +57,21 @@ struct ServerProfile: Codable, Identifiable, Hashable {
         }
     }
 
+    static let maxConfigSize = 256 * 1024
+
+    struct ConfigFileTooLarge: Error, CustomStringConvertible {
+        var description: String { "設定ファイルとしては大きすぎます" }
+    }
+
     /// A profile from a BonDriver_Proxy.ini / .conf (Proxy) or BonDriver_*.ini (Tunnel) file.
     static func imported(from url: URL) throws -> ServerProfile {
         let ok = url.startAccessingSecurityScopedResource()
         defer { if ok { url.stopAccessingSecurityScopedResource() } }
-        let data = try Data(contentsOf: url)
+        // At most `maxConfigSize` is read (as on Android): a real one is a few KB.
+        let handle = try FileHandle(forReadingFrom: url)
+        defer { try? handle.close() }
+        let data = try handle.read(upToCount: maxConfigSize + 1) ?? Data()
+        guard data.count <= maxConfigSize else { throw ConfigFileTooLarge() }
         // Windows .ini files are usually Shift_JIS.
         let text = String(data: data, encoding: .utf8) ?? String(data: data, encoding: .shiftJIS) ?? ""
         let name = url.deletingPathExtension().lastPathComponent
