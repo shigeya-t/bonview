@@ -88,6 +88,11 @@ public struct EPGStore: Sendable, Equatable {
         if services[key]?[eventID] != nil {
             if services[key]![eventID]!.extended != items { services[key]![eventID]!.extended = items }
         } else {
+            // Bounded on the way in too (untrusted input), not only when pruning.
+            if pendingExtended[key]?[eventID] == nil,
+               pendingExtended.values.reduce(0, { $0 + $1.count }) >= Self.maxPendingExtended {
+                pendingExtended.removeAll()
+            }
             pendingExtended[key, default: [:]][eventID] = items
         }
     }
@@ -252,6 +257,8 @@ public struct EITScheduleProgress: Sendable {
 
     /// service → group base (0x50 / 0x60) → state
     private var groups: [EPGServiceKey: [UInt8: Group]] = [:]
+    /// Untrusted input: services past this many are not tracked (a few hundred are broadcast).
+    static let maxServices = 4096
 
     public init() {}
 
@@ -260,6 +267,7 @@ public struct EITScheduleProgress: Sendable {
     public mutating func record(_ eit: EIT) -> Bool {
         guard eit.isBasicSchedule else { return false }
         let key = EPGServiceKey(originalNetworkID: eit.originalNetworkID, transportStreamID: eit.transportStreamID, serviceID: eit.serviceID)
+        guard groups[key] != nil || groups.count < Self.maxServices else { return false }
         let base = eit.tableID & 0xF0
         var group = groups[key]?[base] ?? Group(lastTableID: eit.tableID)
         group.lastTableID = min(max(eit.lastTableID, eit.tableID), base + 7)
@@ -332,6 +340,15 @@ public final class EPGCollector: @unchecked Sendable {
     }
     /// Services seen on the H-EIT PID; their M-EIT / L-EIT copies are ignored.
     private var hEITServices: Set<EITServiceKey> = []
+    /// Untrusted input: `seen` holds every EIT schedule section of the network (BS: about 100
+    /// services × 16 tables × up to 256 sections, mostly far fewer); past this it starts over,
+    /// which only costs re-parsing.
+    static let maxSeenSections = 1 << 19
+    static let maxHEITServices = 4096
+    /// Bytes queued for `process`: past this, input is dropped (as `MediaPipeline.feed` does).
+    static let maxPendingBytes = 32 << 20
+    private let pendingLock = Lock()
+    private var pendingBytes = 0
 
     private static let pids: Set<UInt16> = [0x0012, 0x0026, 0x0027, 0x0014, sdtPID, cdtPID]
     private static let sdtPID: UInt16 = 0x0011
@@ -340,7 +357,14 @@ public final class EPGCollector: @unchecked Sendable {
     public init() {}
 
     public func feed(_ data: Data) {
-        queue.async { self.process(data) }
+        pendingLock.lock()
+        guard pendingBytes <= Self.maxPendingBytes else { pendingLock.unlock(); return }
+        pendingBytes += data.count
+        pendingLock.unlock()
+        queue.async {
+            self.pendingLock.lock(); self.pendingBytes -= data.count; self.pendingLock.unlock()
+            self.process(data)
+        }
     }
 
     /// Events received since the last call.
@@ -495,8 +519,10 @@ public final class EPGCollector: @unchecked Sendable {
             let id = SectionID(pid: pid, tableID: s[0], serviceID: s.u16(3), tsid: s.u16(8), onid: s.u16(10), section: s[6])
             if s[0] == 0x4E { locked { _actualTSID = id.tsid } }
             let svc = EITServiceKey(onid: id.onid, tsid: id.tsid, sid: id.serviceID)
+            if hEITServices.count >= Self.maxHEITServices { hEITServices.removeAll() }
             if pid == EITServiceKey.hEITPID { hEITServices.insert(svc) } else if hEITServices.contains(svc) { return }
             if seen[id] == crc { return }
+            if seen.count >= Self.maxSeenSections { seen.removeAll() }
             seen[id] = crc
             guard let eit = EIT(s) else { return }
             lock.lock()
@@ -525,6 +551,7 @@ public final class EPGCollector: @unchecked Sendable {
         // SDT: table_id_extension = TSID, ONID at 8. CDT: download_data_id, ONID at 8.
         let id = SectionID(pid: pid, tableID: s[0], serviceID: 0, tsid: s.u16(3), onid: s.u16(8), section: s[6])
         if seen[id] == crc { return false }
+        if seen.count >= Self.maxSeenSections { seen.removeAll() }
         seen[id] = crc
         return true
     }

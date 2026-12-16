@@ -103,7 +103,9 @@ That file also holds the configure options and the source download the macOS, iO
   references to the buffer, so every append copies the whole PES/section. Use `dict.removeValue(forKey:)`, mutate,
   and put it back (`TSDemuxer`, `EPGCollector`).
 - **Captions and TS are untrusted input.** Caption CSI parameters are clamped to the plane, cells are at least
-  one dot and RPC 0 is bounded by the line width; `PESAssembler` drops PES over `maxSize`.
+  one dot and RPC 0 is bounded by the line width; `PESAssembler` drops PES over `maxSize`. Tables keyed by what
+  the stream sends are capped too (DRCS pixels, p/f and H-EIT services, EIT sections seen, schedule progress,
+  pending extended items, `EPGCollector.feed`'s queue, the audio conversion buffer): keep that for new ones.
 - **`tsHandler` is read on the driver's receive thread.** Don't reassign it while streaming; `AppModel`
   routes through `TSRouter` (in BonDriver, lock-protected) to switch between player and scanner.
 - **AAC PES contain several frames; only the first gets a PTS.** `tvffmpeg.c` continues the timeline

@@ -14,6 +14,8 @@
 #include <string.h>
 
 static const AVRational kTB90k = {1, 90000};
+/// Largest audio frame converted, in samples per channel (about 1.4 s at 48 kHz).
+static const int kMaxAudioSamples = 1 << 16;
 
 #ifdef __APPLE__
 // Redeclared weak so the NULL checks below are meaningful (the dylibs are weak-linked; a missing
@@ -475,8 +477,9 @@ static void handle_audio(TVDecoder *d, AVFrame *f) {
         av_channel_layout_copy(&d->swrLayout, &f->ch_layout);
     }
     int cap = swr_get_out_samples(d->swr, f->nb_samples);
-    // Stereo floats: cap * 2 must not overflow int (abufCap) — AAC frames are 1024–2048 samples.
-    if (cap <= 0 || cap > INT_MAX / 2) return;
+    // AAC frames are 1024–2048 samples (plus what the resampler holds back); anything far larger
+    // is a broken or hostile stream, not worth a buffer of that size.
+    if (cap <= 0 || cap > kMaxAudioSamples) return;
     if (cap * 2 > d->abufCap) {
         free(d->abuf);
         d->abufCap = cap * 2;

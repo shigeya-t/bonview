@@ -236,3 +236,77 @@ import Testing
         #expect(store.event(for: key, at: EPGTests.base)?.extended == [ExtendedEventItem(heading: "H", text: "T")])
     }
 }
+
+/// Tables filled from untrusted input stay bounded.
+@Suite struct InputLimitTests {
+    /// A DRCS unit of `count` 255 × 255 2-level patterns, codes 0x4121 + start …
+    static func drcsUnit(count: Int, start: Int = 0) -> [UInt8] {
+        let size = (255 * 255 + 7) / 8
+        var d: [UInt8] = [UInt8(count)]
+        for n in 0..<count {
+            let code = 0x4121 + start + n
+            d += [UInt8(code >> 8), UInt8(code & 0xFF), 1, 0x00, 0, 255, 255] + [UInt8](repeating: 0x55, count: size)
+        }
+        return d
+    }
+
+    @Test func drcsPixelsAreBounded() {
+        let perPattern = 255 * 255
+        let out = CaptionDRCS.parseUnit(Self.drcsUnit(count: 70))
+        #expect(out.count == CaptionDRCS.maxPixels / perPattern)
+
+        // Patterns kept from earlier units: past the limit, only the newest unit's remain.
+        var dec = CaptionDecoder()
+        for g in 0..<10 { // 7 patterns per data group (its size field is 16 bits)
+            let unit = Self.drcsUnit(count: 7, start: g * 7)
+            dec.feed(CaptionBuilder.pesPayload(groupID: 0, groupData: [0x3F, 1, 0x00, 0x6A, 0x70, 0x6E, 0x50]
+                + CaptionBuilder.loop([CaptionBuilder.unit(unit, parameter: 0x30)])))
+        }
+        let body: [UInt8] = [0x0C, 0x1B, 0x28, 0x20, 0x41, 0x21 + 69] // the last pattern sent
+        dec.feed(CaptionBuilder.pesPayload(groupID: 1, groupData: [0x3F] + CaptionBuilder.loop([CaptionBuilder.unit(body)])))
+        guard case .drcs(let p)? = dec.frame.glyphs.first?.content else {
+            Issue.record("the newest pattern is gone"); return
+        }
+        #expect(p.width == 255)
+        let firstBody: [UInt8] = [0x0C, 0x1B, 0x28, 0x20, 0x41, 0x21] // the first pattern sent: dropped
+        dec.feed(CaptionBuilder.pesPayload(groupID: 1, groupData: [0x3F] + CaptionBuilder.loop([CaptionBuilder.unit(firstBody)])))
+        #expect(dec.frame.glyphs.first?.content == .text("〓"))
+    }
+
+    @Test func scheduleProgressTracksABoundedNumberOfServices() throws {
+        var progress = EITScheduleProgress()
+        for sid in 0..<EITScheduleProgress.maxServices {
+            let s = EITBuilder.section(table: 0x50, sid: UInt16(sid), tsid: 1, onid: 1, number: 0, last: 0, segmentLast: 0,
+                                       lastTable: 0x50, events: [])
+            #expect(progress.record(try #require(EIT(s))))
+        }
+        let extra = EITBuilder.section(table: 0x50, sid: 0xFFFF, tsid: 1, onid: 1, number: 0, last: 0, segmentLast: 0,
+                                       lastTable: 0x50, events: [])
+        #expect(!progress.record(try #require(EIT(extra))))
+        // Services already tracked still are.
+        let known = EITBuilder.section(table: 0x50, sid: 0, tsid: 1, onid: 1, number: 8, last: 8, segmentLast: 8,
+                                       lastTable: 0x50, events: [])
+        #expect(progress.record(try #require(EIT(known))))
+    }
+
+    @Test func pendingExtendedItemsAreBoundedWhenAdded() throws {
+        // Extended items for events whose basic event never arrives, past the limit.
+        var store = EPGStore()
+        let perSection = 100
+        let first = EPGServiceKey(originalNetworkID: 1, transportStreamID: 1, serviceID: 0)
+        var sent = 0, sid: UInt16 = 0
+        while sent <= EPGStore.maxPendingExtended {
+            let events = (0..<perSection).map {
+                EITBuilder.Ev(id: UInt16($0), start: EPGTests.base, minutes: 30, extended: [("H", "T")])
+            }
+            store.apply(try #require(EIT(EITBuilder.section(table: 0x58, sid: sid, tsid: 1, onid: 1, number: 0, last: 0,
+                                                            segmentLast: 0, lastTable: 0x58, events: events))))
+            sent += perSection
+            sid += 1
+        }
+        // The first ones were dropped when the limit was reached: their basic event comes without them.
+        store.apply(try #require(EIT(EITBuilder.section(table: 0x50, sid: 0, tsid: 1, onid: 1, number: 0, last: 0, segmentLast: 0,
+                                                        lastTable: 0x50, events: [.init(id: 0, start: EPGTests.base, minutes: 30, title: "X")]))))
+        #expect(store.event(for: first, at: EPGTests.base)?.extended.isEmpty == true)
+    }
+}

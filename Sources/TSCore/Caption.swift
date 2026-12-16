@@ -156,10 +156,15 @@ public struct CaptionDRCS: Hashable, Sendable {
     /// set numbers of the 1-byte DRCS sets (0x41…0x4F).
     static let drcs0Flag: UInt16 = 0x8000
 
+    /// Untrusted input: the pixels kept for DRCS patterns, in all (a pattern is up to 255 × 255).
+    /// Broadcasts use a few dozen 24–36 dot patterns; past this the oldest set is dropped.
+    static let maxPixels = 4 << 20
+
     /// Parses a DRCS data unit (parameter 0x30 = 1-byte sets, 0x31 = DRCS-0) into code → pattern.
     /// Only uncompressed patterns (mode 0/1) are supported; geometric ones are skipped.
     static func parseUnit(_ d: [UInt8], drcs0: Bool = false) -> [UInt16: CaptionDRCS] {
         var out: [UInt16: CaptionDRCS] = [:]
+        var pixels = 0
         guard !d.isEmpty else { return out }
         var i = 1
         for _ in 0..<Int(d[0]) {
@@ -179,7 +184,8 @@ public struct CaptionDRCS: Hashable, Sendable {
                     while (1 << bits) < depth + 2 { bits += 1 }
                     if mode == 0 { bits = 1 } // 2-level pattern
                     let size = (w * h * bits + 7) / 8
-                    guard i + size <= d.count else { return out }
+                    guard i + size <= d.count, pixels + w * h <= maxPixels else { return out }
+                    pixels += w * h
                     var px = [UInt8](repeating: 0, count: w * h)
                     for n in 0..<(w * h) {
                         var v = 0
@@ -509,6 +515,9 @@ public struct CaptionDecoder: Sendable {
 
     private mutating func addDRCS(_ unit: CaptionDataUnit) {
         guard unit.parameter == 0x30 || unit.parameter == 0x31 else { return }
-        screen.drcs.merge(CaptionDRCS.parseUnit(unit.data, drcs0: unit.parameter == 0x31)) { _, new in new }
+        let new = CaptionDRCS.parseUnit(unit.data, drcs0: unit.parameter == 0x31)
+        screen.drcs.merge(new) { _, new in new }
+        // Bounded (untrusted input): when the patterns kept grow past the limit, keep only this unit's.
+        if screen.drcs.values.reduce(0, { $0 + $1.pixels.count }) > CaptionDRCS.maxPixels { screen.drcs = new }
     }
 }
