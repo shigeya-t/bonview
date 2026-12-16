@@ -61,7 +61,7 @@ struct ProgramGuideView: View {
     /// Days that have data, from today. The last event's end is exclusive: a programme ending at
     /// 04:00 does not open another (empty) broadcast day.
     private var dayCount: Int {
-        guard let last = model.epg.dateRange?.upperBound else { return 1 }
+        guard let last = model.epgLastEnd else { return 1 }
         let days = Self.calendar.dateComponents([.day], from: Self.broadcastDay(now),
                                                 to: Self.broadcastDay(last.addingTimeInterval(-1))).day ?? 0
         return max(1, min(days + 1, 9))
@@ -310,13 +310,39 @@ private struct GuideSearchResults: View {
     let search: EPGSearch
     let entries: [AppModel.ScannedEntry]
     @State private var selected: String?
+    /// The last search: run again only when what it depends on changes, not on every redraw
+    /// (opening a popover, the status bar's progress, …).
+    @State private var result: (key: Key, hits: [EPGSearch.Hit], days: [Date: [EPGSearch.Hit]])?
 
     static let limit = 500
 
+    private struct Key: Equatable {
+        var search: EPGSearch
+        var entries: [String]
+        var revision: Int
+        var now: Date
+    }
+
     var body: some View {
         let now = model.programClock ?? Date()
-        let hits = model.epg.search(search, services: entries.map(model.epgKey), from: now, limit: Self.limit)
-        let days = Dictionary(grouping: hits) { ProgramGuideView.broadcastDay($0.event.start!) }
+        let key = Key(search: search, entries: entries.map(\.id), revision: model.epgRevision, now: now)
+        Group {
+            // The previous result stays until the task below replaces it (no blank frame each time
+            // the guide is updated), unless it indexes another channel list.
+            if let result, result.key.entries == key.entries {
+                list(result.hits, result.days, now: now)
+            } else {
+                Color.clear
+            }
+        }
+        .task(id: key) {
+            let hits = model.epg.search(search, services: entries.map(model.epgKey), from: now, limit: Self.limit)
+            result = (key, hits, Dictionary(grouping: hits) { ProgramGuideView.broadcastDay($0.event.start!) })
+        }
+    }
+
+    @ViewBuilder
+    private func list(_ hits: [EPGSearch.Hit], _ days: [Date: [EPGSearch.Hit]], now: Date) -> some View {
         if hits.isEmpty {
             ContentUnavailableView.search(text: search.terms.joined(separator: " "))
         } else {
