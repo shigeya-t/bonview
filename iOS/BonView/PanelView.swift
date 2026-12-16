@@ -325,7 +325,9 @@ private struct AudioCaptionView: View {
             }
             if model.services.count > 1 {
                 Section("サービス") {
-                    ForEach(model.services, id: \.serviceID) { ServiceRow(service: $0) }
+                    ForEach(model.services, id: \.serviceID) { svc in
+                        ServiceRow(service: svc).contextMenu { StationLinkMenu(name: svc.name) }
+                    }
                 }
             }
         }

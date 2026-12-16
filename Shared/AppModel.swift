@@ -173,7 +173,18 @@ final class AppModel {
     // MARK: Programme guide (see ProgramGuide.swift)
     /// Guide data of the current profile: EIT schedule from the background grab plus whatever
     /// the viewing stream carries.
-    var epg = EPGStore()
+    var epg = EPGStore() {
+        didSet {
+            // Worked out here, once per change, rather than in view bodies (each is a pass over
+            // the whole guide, and the guide window is redrawn far more often than this changes).
+            epgRevision &+= 1
+            epgLastEnd = epg.dateRange?.upperBound
+        }
+    }
+    /// Changes with every change of `epg`, so views can key work they cache on it.
+    private(set) var epgRevision = 0
+    /// End of the last programme in `epg`.
+    private(set) var epgLastEnd: Date?
     var epgGrab: EPGGrabProgress? {
         didSet {
             let running = epgGrab?.isRunning ?? false
