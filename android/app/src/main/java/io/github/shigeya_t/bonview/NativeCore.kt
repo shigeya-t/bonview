@@ -54,5 +54,7 @@ object NativeCore {
   @JvmStatic external fun glDraw(session: Long, width: Int, height: Int)
   /** A server settings file: `{text, fileName}` JSON → `{kind, proxy | tunnel}` or `{error}` (ServerConfigFile.swift). */
   @JvmStatic external fun parseServerConfig(json: ByteArray): ByteArray?
+  /** A service name (UTF-8) → `{homepage?, search?}` JSON (StationLinks.swift). */
+  @JvmStatic external fun stationLinks(name: ByteArray): ByteArray?
   @JvmStatic external fun ffmpegVersion(): String
 }

@@ -191,6 +191,14 @@ public func bv_parse_server_config(_ json: UnsafePointer<CChar>?, _ length: Int,
     return mallocCopy(ServerConfigFile.parse(json), outLength)
 }
 
+/// A service name (UTF-8) → `{homepage?, search?}` JSON (StationLinks.swift).
+@_cdecl("bv_station_links")
+public func bv_station_links(_ name: UnsafePointer<CChar>?, _ length: Int,
+                             _ outLength: UnsafeMutablePointer<Int>?) -> UnsafeMutablePointer<CChar>? {
+    guard let name = bytes(name, length) else { return nil }
+    return mallocCopy(StationLinks.links(name), outLength)
+}
+
 @_cdecl("bv_ffmpeg_version")
 public func bv_ffmpeg_version() -> UnsafePointer<CChar>? {
     tv_ffmpeg_version()

@@ -6,6 +6,7 @@ import android.graphics.Rect
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
@@ -85,6 +86,7 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -97,6 +99,7 @@ import io.github.shigeya_t.bonview.GuideEvent
 import io.github.shigeya_t.bonview.PlayerModel
 import io.github.shigeya_t.bonview.SessionState
 import io.github.shigeya_t.bonview.SessionState.Connection
+import io.github.shigeya_t.bonview.StationLinks
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -614,29 +617,58 @@ private fun SpaceHeader(name: String) {
 @Composable
 private fun EntryRow(e: ChannelEntry, program: GuideEvent?, selected: Boolean, model: PlayerModel, onClick: () -> Unit) {
   val color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
-  Row(
-    Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 8.dp),
-    verticalAlignment = Alignment.CenterVertically,
-  ) {
-    Text(
-      e.numberText ?: "",
-      style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant,
-      modifier = Modifier.width(44.dp),
-    )
-    StationLogo(model, e.channel.originalNetworkId, e.service.id, height = 18.dp, reserveSpace = true)
-    Spacer(Modifier.width(10.dp))
-    Column(Modifier.weight(1f)) {
+  // A long press: hide, the broadcaster's homepage, a web search (the Apple apps' context menu).
+  var menu by remember { mutableStateOf(false) }
+  Box {
+    Row(
+      Modifier.fillMaxWidth().combinedClickable(onClick = onClick, onLongClick = { menu = true })
+        .padding(horizontal = 16.dp, vertical = 8.dp),
+      verticalAlignment = Alignment.CenterVertically,
+    ) {
       Text(
-        e.service.displayName, color = color, fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
-        maxLines = 1, overflow = TextOverflow.Ellipsis,
+        e.numberText ?: "",
+        style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.width(44.dp),
       )
-      if (program != null) {
+      StationLogo(model, e.channel.originalNetworkId, e.service.id, height = 18.dp, reserveSpace = true)
+      Spacer(Modifier.width(10.dp))
+      Column(Modifier.weight(1f)) {
         Text(
-          program.title,
-          style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+          e.service.displayName, color = color, fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
           maxLines = 1, overflow = TextOverflow.Ellipsis,
         )
+        if (program != null) {
+          Text(
+            program.title,
+            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1, overflow = TextOverflow.Ellipsis,
+          )
+        }
       }
+    }
+    if (menu) EntryMenu(e, model, onDismiss = { menu = false })
+  }
+}
+
+@Composable
+private fun EntryMenu(e: ChannelEntry, model: PlayerModel, onDismiss: () -> Unit) {
+  val links = remember(e.service.name) { StationLinks.of(e.service.name) }
+  val uriHandler = LocalUriHandler.current
+  val open = { url: String ->
+    onDismiss()
+    runCatching { uriHandler.openUri(url) }
+    Unit
+  }
+  DropdownMenu(expanded = true, onDismissRequest = onDismiss) {
+    DropdownMenuItem(text = { Text("非表示にする") }, onClick = { onDismiss(); model.setHidden(e, true) })
+    links.homepage?.let { url ->
+      DropdownMenuItem(
+        text = { Text("放送局のホームページを開く（${links.homepageHost ?: url}）") },
+        onClick = { open(url) },
+      )
+    }
+    links.search?.let { url ->
+      DropdownMenuItem(text = { Text("「${e.service.name}」をWebで検索") }, onClick = { open(url) })
     }
   }
 }

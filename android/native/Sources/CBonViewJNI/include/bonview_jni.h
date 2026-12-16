@@ -48,10 +48,13 @@ char *bv_session_epg_query(int64_t session, const char *json, size_t length, siz
 void bv_session_gl_reset(int64_t session);
 /// GL thread: draws the picture due now into a `width` × `height` surface.
 void bv_session_gl_draw(int64_t session, int32_t width, int32_t height);
-/// The FFmpeg release in use (static string).
 /// A BonDriver_Proxy.ini / .conf or BonDriver_Tunnel ini: {text, fileName} → {kind, proxy | tunnel} or {error}
 /// (JSON, malloc'd).
 char *bv_parse_server_config(const char *json, size_t length, size_t *out_length);
+/// A service name (UTF-8) → {homepage?, search?} (JSON, malloc'd): the broadcaster's homepage from the
+/// built-in table and a web search.
+char *bv_station_links(const char *name, size_t length, size_t *out_length);
+/// The FFmpeg release in use (static string).
 const char *bv_ffmpeg_version(void);
 
 // ---- The renderer (C, OpenGL ES 3.0). One per GL context; GL thread only.
