@@ -136,7 +136,9 @@ That file also holds the configure options and the source download the macOS, iO
 ## Conventions
 
 - Version bumps: `CFBundleShortVersionString` / `CFBundleVersion` in `macOS/Resources/Info.plist` and
-  `MARKETING_VERSION` / `CURRENT_PROJECT_VERSION` in `iOS/project.yml` (keep them equal).
+  `MARKETING_VERSION` / `CURRENT_PROJECT_VERSION` in `iOS/project.yml` (keep them equal). The Android app
+  reads its `versionName` / `versionCode` from that Info.plist (`android/app/build.gradle.kts`), so it
+  needs no edit; the build number must stay a whole number that only grows (Google Play's versionCode).
 
 - Swift 6 toolchain, `swiftLanguageModes: [.v5]`, macOS 14 deployment target.
 - Prefer small, focused changes; add/adjust tests next to the code you change (protocol changes →

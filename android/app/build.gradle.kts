@@ -14,6 +14,16 @@ val local = Properties().apply {
 val testAdMobAppId = "ca-app-pub-3940256099942544~3347511713"
 val testBannerUnitId = "ca-app-pub-3940256099942544/9214589741"
 
+// The version is the Apple apps' (macOS/Resources/Info.plist, which version bumps edit together
+// with iOS/project.yml): versionName = CFBundleShortVersionString, versionCode = CFBundleVersion.
+val appleInfoPlist = rootProject.file("../macOS/Resources/Info.plist").readText()
+fun plistString(key: String): String =
+  Regex("<key>${Regex.escape(key)}</key>\\s*<string>([^<]+)</string>").find(appleInfoPlist)?.groupValues?.get(1)?.trim()
+    ?: error("$key not found in macOS/Resources/Info.plist")
+val appVersionName = plistString("CFBundleShortVersionString")
+val appVersionCode = plistString("CFBundleVersion").toIntOrNull()
+  ?: error("CFBundleVersion in macOS/Resources/Info.plist is not a whole number")
+
 // ABIs to build: devices are arm64; x86_64 is for emulators on Intel hosts. `-Pabis=arm64-v8a`
 // builds one only.
 val abis = (findProperty("abis") as String? ?: "arm64-v8a,x86_64").split(",").map { it.trim() }
@@ -27,8 +37,8 @@ android {
     // The native core is built for API 28 (scripts/build_android_native.sh).
     minSdk = 28
     targetSdk = 37
-    versionCode = 1
-    versionName = "0.1.0"
+    versionCode = appVersionCode
+    versionName = appVersionName
     ndk { abiFilters += abis }
     manifestPlaceholders["admobAppId"] = testAdMobAppId
     buildConfigField("String", "BANNER_UNIT_ID", "\"$testBannerUnitId\"")
