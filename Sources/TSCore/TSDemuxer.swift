@@ -113,6 +113,9 @@ public final class TSDemuxer {
     /// Services whose p/f arrived on the H-EIT PID: the M-EIT / L-EIT copies of them (fewer
     /// descriptors, e.g. no audio components) are then ignored.
     private var hEITServices: Set<EITServiceKey> = []
+    /// Untrusted input: p/f of other streams (BS / CS carry the whole network's) is kept by
+    /// service, so a stream naming endless services is cut off here.
+    static let maxServices = 4096
 
     private static let nitPID: UInt16 = 0x0010
     private static let sdtPID: UInt16 = 0x0011
@@ -267,6 +270,10 @@ public final class TSDemuxer {
         case 0x4E where Self.eitPIDs.contains(pid), 0x4F where Self.eitPIDs.contains(pid):
             guard let eit = EIT(s), eit.sectionNumber <= 1 else { return }
             let svc = EITServiceKey(onid: eit.originalNetworkID, tsid: eit.transportStreamID, sid: eit.serviceID)
+            if hEITServices.count >= Self.maxServices || pfEvents.count >= 2 * Self.maxServices {
+                hEITServices.removeAll()
+                pfEvents.removeAll()
+            }
             if pid == EITServiceKey.hEITPID { hEITServices.insert(svc) } else if hEITServices.contains(svc) { return }
             let ev = eit.events.first
             let key = PFKey(onid: eit.originalNetworkID, tsid: eit.transportStreamID, sid: eit.serviceID, following: eit.sectionNumber == 1)
