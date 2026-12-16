@@ -114,3 +114,21 @@ object Genre {
 }
 
 internal fun JSONObject.optIntOrNull(key: String): Int? = if (has(key) && !isNull(key)) getInt(key) else null
+
+/**
+ * The broadcaster's homepage (the core's built-in table, by service name) and a web search for
+ * its official site, as the Apple apps' channel list menu offers them.
+ */
+data class StationLinks(val homepage: String?, val search: String?) {
+  /** The homepage's host name, shown in the menu. */
+  val homepageHost: String? get() = homepage?.let { runCatching { java.net.URI(it).host }.getOrNull() }
+
+  companion object {
+    fun of(serviceName: String): StationLinks {
+      val o = NativeCore.stationLinks(serviceName.toByteArray(Charsets.UTF_8))
+        ?.let { runCatching { org.json.JSONObject(String(it, Charsets.UTF_8)) }.getOrNull() }
+        ?: return StationLinks(null, null)
+      return StationLinks(o.optStringOrNull("homepage"), o.optStringOrNull("search"))
+    }
+  }
+}

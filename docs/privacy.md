@@ -7,7 +7,7 @@
 BonView の開発者は、利用者の個人情報を収集しません。iPhone / iPad 版と Android 版には Google AdMob による広告を表示しており、広告のために Google が端末の情報を受け取ります（下の「広告（iPhone / iPad 版）」「広告（Android 版）」）。macOS 版に広告はありません。
 
 - **開発者への送信はありません。** アカウント登録、アクセス解析、クラッシュレポートの自動送信はありません。
-- **通信先は利用者が登録したサーバーだけです。** アプリは、利用者が自分で設定した LAN 上の BonDriverProxy(Ex) / BonDriverTunnel サーバーに接続し、テレビ放送のデータを受信します。番組情報のパネルで利用者が「放送局のホームページを開く」「Web で検索」を選んだときだけ、ブラウザでそのページを開きます。
+- **通信先は利用者が登録したサーバーだけです。** アプリは、利用者が自分で設定した LAN 上の BonDriverProxy(Ex) / BonDriverTunnel サーバーに接続し、テレビ放送のデータを受信します。チャンネル一覧のメニューで利用者が「放送局のホームページを開く」「Web で検索」を選んだときだけ、ブラウザでそのページを開きます。
 - **アップデートの確認（macOS 版）：** 新しいバージョンがあるか、1日1回（と、利用者が「アップデートを確認…」を選んだとき）GitHub（GitHub, Inc.）から更新情報とリリースノートを取得し、インストールするときはアプリをダウンロードします。このとき GitHub には通常の Web アクセスと同じく IP アドレスなどが届きますが、アプリから個人の情報や利用状況は送りません。設定の「アップデート」タブで自動の確認を止められます。
 - **端末に保存するもの：** サーバーの一覧（名前・アドレス・ポート）、チャンネルスキャンの結果、番組表、局ロゴ、表示の設定。これらは端末内に保存され、開発者には送られません。
 - **iCloud：** 設定の「iCloud で設定を同期」「番組表と局ロゴも共有」をオンにした場合だけ、上記のデータを利用者自身の iCloud（Apple のサービス）に保存し、同じ Apple アカウントの端末の間で共有します。開発者はこのデータにアクセスできません。オフにすると以降は同期しません。
@@ -24,7 +24,7 @@ BonView の開発者は、利用者の個人情報を収集しません。iPhone
 The developer of BonView does not collect personal data. The iPhone / iPad and Android apps show Google AdMob ads, for which Google receives device information (see "Ads (iPhone / iPad)" and "Ads (Android)" below). The macOS app has no ads.
 
 - **Nothing is sent to the developer.** There are no accounts, analytics or automatic crash reporting.
-- **The app only connects to servers the user adds.** It connects to the user's own BonDriverProxy(Ex) / BonDriverTunnel server on the local network to receive TV broadcast data. Web pages are opened in the browser only when the user chooses "open the broadcaster's home page" or "search the web" in the programme information panel.
+- **The app only connects to servers the user adds.** It connects to the user's own BonDriverProxy(Ex) / BonDriverTunnel server on the local network to receive TV broadcast data. Web pages are opened in the browser only when the user chooses "open the broadcaster's home page" or "search the web" in the channel list's menu.
 - **Update checks (macOS):** once a day (and when the user chooses "アップデートを確認…"), the app fetches the update information and release notes from GitHub (GitHub, Inc.), and downloads the new app when the user installs it. GitHub sees the IP address and the like, as with any web request; the app sends no personal information or usage data. Automatic checks can be turned off in the アップデート (updates) tab of the settings.
 - **Stored on the device:** the server list (name, address, port), channel scan results, the programme guide, broadcaster logos and display settings. They stay on the device and are not sent to the developer.
 - **iCloud:** only when the user turns on settings sync or guide sharing, this data is stored in the user's own iCloud (an Apple service) and shared between devices signed in to the same Apple Account. The developer has no access to it.

@@ -100,6 +100,13 @@ static jbyteArray j_parse_server_config(JNIEnv *env, jclass cls, jbyteArray json
     return take_bytes(env, out, len);
 }
 
+static jbyteArray j_station_links(JNIEnv *env, jclass cls, jbyteArray name) {
+    char *out = NULL;
+    size_t len = 0;
+    WITH_BYTES(name, out = bv_station_links((const char *)bytes, (size_t)n, &len));
+    return take_bytes(env, out, len);
+}
+
 static jstring j_ffmpeg_version(JNIEnv *env, jclass cls) {
     const char *v = bv_ffmpeg_version();
     return (*env)->NewStringUTF(env, v ? v : "");
@@ -131,6 +138,7 @@ static const JNINativeMethod methods[] = {
     {"glReset", "(J)V", (void *)j_gl_reset},
     {"glDraw", "(JII)V", (void *)j_gl_draw},
     {"parseServerConfig", "([B)[B", (void *)j_parse_server_config},
+    {"stationLinks", "([B)[B", (void *)j_station_links},
     {"ffmpegVersion", "()Ljava/lang/String;", (void *)j_ffmpeg_version},
 };
 
