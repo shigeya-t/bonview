@@ -122,8 +122,10 @@ enum SilentEPGUpdate {
         static func load() -> Progress? {
             guard let data = try? Data(contentsOf: url),
                   let p = try? JSONDecoder().decode(Progress.self, from: data),
+                  // kill(0 or a negative pid) asks about process groups, which always answer.
+                  p.pid > 0, kill(p.pid, 0) == 0,
                   // A pid can be reused after a crash; an update never runs this long.
-                  kill(p.pid, 0) == 0, Date().timeIntervalSince(p.started) < 6 * 3600 else { return nil }
+                  (-60..<6 * 3600).contains(Date().timeIntervalSince(p.started)) else { return nil }
             return p
         }
 

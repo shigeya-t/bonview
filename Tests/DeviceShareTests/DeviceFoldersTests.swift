@@ -54,3 +54,34 @@ import Testing
         #expect(FileManager.default.fileExists(atPath: current.ownFolder.path))
     }
 }
+
+@Suite struct DeviceFoldersLimitTests {
+    @Test func decompressesWithinTheLimitOnly() throws {
+        let data = Data(String(repeating: "番組表のデータ", count: 50_000).utf8)
+        let compressed = try (data as NSData).compressed(using: .lzfse) as Data
+        #expect(DeviceFolders.decompress(compressed, limit: data.count) == data)
+        // A small file that expands past the limit is refused, not read whole.
+        #expect(DeviceFolders.decompress(compressed, limit: data.count - 1) == nil)
+        #expect(DeviceFolders.decompress(compressed.prefix(compressed.count / 2), limit: data.count) == nil)
+        #expect(DeviceFolders.decompress(Data(), limit: 100) == nil)
+    }
+
+    @Test func symbolicLinksAreNotRead() throws {
+        let root = try DeviceFoldersTests.tempRoot()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let mac = DeviceFolders(root: root, deviceID: "MAC")
+        let phone = DeviceFolders(root: root, deviceID: "PHONE")
+        try mac.write(Data("{}".utf8), as: "Logos.json")
+        let outside = root.appendingPathComponent("outside", isDirectory: true)
+        try FileManager.default.createDirectory(at: outside, withIntermediateDirectories: true)
+        try Data("secret".utf8).write(to: outside.appendingPathComponent("file.lzfse"))
+        let fm = FileManager.default
+        // A file link inside a device folder, and a whole device folder that is a link.
+        try fm.createSymbolicLink(at: mac.ownFolder.appendingPathComponent("link.json.lzfse"),
+                                  withDestinationURL: outside.appendingPathComponent("file.lzfse"))
+        try fm.createSymbolicLink(at: root.appendingPathComponent("Devices/OTHER"), withDestinationURL: outside)
+
+        #expect(phone.otherDevicesFiles().map(\.name) == ["Logos.json"])
+        #expect(DeviceFolders.read(mac.ownFolder.appendingPathComponent("link.json.lzfse")) == nil)
+    }
+}

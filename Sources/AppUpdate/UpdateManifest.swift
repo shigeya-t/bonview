@@ -62,6 +62,28 @@ public struct UpdateManifest: Codable, Equatable, Sendable {
         return (v.majorVersion, v.minorVersion, v.patchVersion) >= (need.majorVersion, need.minorVersion, need.patchVersion)
     }
 
+    /// Largest download accepted: the app zip is about 30 MB.
+    public static let maxDownloadSize: Int64 = 512 << 20
+
+    /// Whether the manifest can be acted on: every URL https (http only to this Mac, for testing
+    /// with a local server), downloads of a sane size with a SHA-256. The release page is opened in
+    /// the browser and the zip is downloaded, so another scheme (`file:`, an app's own) is refused.
+    public var isValid: Bool {
+        guard Self.isAllowed(releaseURL), notesURL.map(Self.isAllowed) ?? true else { return false }
+        return downloads.allSatisfy { d in
+            Self.isAllowed(d.url) && d.size > 0 && d.size <= Self.maxDownloadSize
+                && d.sha256.count == 64 && d.sha256.allSatisfy(\.isHexDigit)
+        }
+    }
+
+    static func isAllowed(_ url: URL) -> Bool {
+        switch url.scheme?.lowercased() {
+        case "https": return url.host?.isEmpty == false
+        case "http": return ["localhost", "127.0.0.1", "::1"].contains(url.host?.lowercased() ?? "")
+        default: return false
+        }
+    }
+
     public static var currentArch: String {
         #if arch(arm64)
         "arm64"
@@ -115,11 +137,11 @@ public enum UpdateCheck {
     public static func fetchManifest(from url: URL) async throws -> UpdateManifest {
         let (data, response) = try await session.data(from: url)
         if let http = response as? HTTPURLResponse, http.statusCode != 200 { throw UpdateCheckError.http(http.statusCode) }
-        do {
-            return try JSONDecoder().decode(UpdateManifest.self, from: data)
-        } catch {
+        guard data.count <= 1 << 20, let manifest = try? JSONDecoder().decode(UpdateManifest.self, from: data),
+              manifest.isValid else {
             throw UpdateCheckError.invalidManifest
         }
+        return manifest
     }
 
     /// The release notes (Markdown) from the GitHub API, or nil.

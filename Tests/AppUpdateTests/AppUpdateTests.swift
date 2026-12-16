@@ -170,3 +170,36 @@ import Testing
         #expect(throws: (any Error).self) { try CodeSignature.verifyUpdate(appAt: app, bundleID: id + ".other", team: team) }
     }
 }
+
+@Suite struct UpdateManifestValidationTests {
+    static func manifest(release: String = "https://github.com/example/bonview/releases/tag/v1",
+                         download: String = "https://github.com/example/bonview/releases/download/v1/BonView.zip",
+                         size: Int64 = 30 << 20, sha256: String = String(repeating: "ab", count: 32)) -> UpdateManifest {
+        UpdateManifest(version: "1", build: 2, releaseURL: URL(string: release)!,
+                       downloads: [.init(arch: "arm64", url: URL(string: download)!, sha256: sha256, size: size)])
+    }
+
+    @Test func acceptsHTTPSAndLoopbackHTTP() {
+        #expect(Self.manifest().isValid)
+        #expect(Self.manifest(download: "http://127.0.0.1:8000/BonView.zip").isValid)
+        #expect(Self.manifest(release: "http://localhost/releases/v1").isValid)
+    }
+
+    @Test func refusesOtherSchemesHostsAndSizes() {
+        #expect(!Self.manifest(release: "file:///Applications/Calculator.app").isValid)
+        #expect(!Self.manifest(release: "x-other-app://open").isValid)
+        #expect(!Self.manifest(download: "http://192.168.0.10/BonView.zip").isValid)
+        #expect(!Self.manifest(download: "ftp://example.com/BonView.zip").isValid)
+        #expect(!Self.manifest(size: 0).isValid)
+        #expect(!Self.manifest(size: UpdateManifest.maxDownloadSize + 1).isValid)
+        #expect(!Self.manifest(sha256: "00ff").isValid)
+        #expect(!Self.manifest(sha256: String(repeating: "zz", count: 32)).isValid)
+    }
+
+    @Test func downloadRefusesAnItemOutsideTheLimits() async throws {
+        let installer = UpdateInstaller(appURL: URL(fileURLWithPath: "/Applications/BonView.app"))
+        let item = UpdateManifest.Download(arch: "arm64", url: URL(string: "file:///etc/hosts")!,
+                                           sha256: String(repeating: "ab", count: 32), size: 10)
+        await #expect(throws: UpdateInstaller.InstallError.self) { _ = try await installer.download(item) { _ in } }
+    }
+}

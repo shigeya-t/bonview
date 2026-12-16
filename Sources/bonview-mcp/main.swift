@@ -53,9 +53,16 @@ let library = GuideLibrary(defaults: GuideLibrary.appDefaults(domain: domain), e
 let server = MCPServer(tools: GuideTools(library: library), version: version)
 let stdout = FileHandle.standardOutput
 
-while let line = readLine(strippingNewline: true) {
-    guard !line.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { continue }
-    guard let reply = server.handle(line: line) else { continue }
+let reader = LineReader()
+while let next = reader.next() {
+    let reply: String?
+    if let line = next {
+        guard !line.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { continue }
+        reply = server.handle(line: line)
+    } else {
+        reply = server.lineTooLong()
+    }
+    guard let reply else { continue }
     do {
         try stdout.write(contentsOf: Data((reply + "\n").utf8))
     } catch {

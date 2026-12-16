@@ -16,6 +16,7 @@ public struct UpdateInstaller: Sendable {
         case notWritable(String)
         case noDownload
         case download(String)
+        case tooLarge
         case checksumMismatch
         case extract(String)
         case noApp
@@ -30,6 +31,7 @@ public struct UpdateInstaller: Sendable {
                 "\(path) に書き込めないため、自動ではアップデートできません。ダウンロードページから入れ替えてください。"
             case .noDownload: "この Mac 用のファイルがこのリリースにはありません。"
             case .download(let detail): "ダウンロードできませんでした: \(detail)"
+            case .tooLarge: "ダウンロードしたファイルが更新情報にある大きさを超えています。"
             case .checksumMismatch: "ダウンロードしたファイルが壊れています（チェックサムが一致しません）。"
             case .extract(let detail): "展開できませんでした: \(detail)"
             case .noApp: "ダウンロードしたファイルにアプリが入っていません。"
@@ -62,6 +64,10 @@ public struct UpdateInstaller: Sendable {
     /// Downloads the zip into a new temporary folder and returns its location.
     public func download(_ item: UpdateManifest.Download,
                          progress: @escaping @Sendable (Double) -> Void) async throws -> URL {
+        // fetchManifest checks this too; the download is also stopped past `item.size`.
+        guard UpdateManifest.isAllowed(item.url), item.size > 0, item.size <= UpdateManifest.maxDownloadSize else {
+            throw InstallError.download("URL または大きさが正しくありません")
+        }
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent("BonView-update-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         let destination = dir.appendingPathComponent(item.url.lastPathComponent.isEmpty ? "update.zip" : item.url.lastPathComponent)
@@ -192,6 +198,7 @@ private final class Downloader: NSObject, URLSessionDownloadDelegate, @unchecked
     private let lock = NSLock()
     private var continuation: CheckedContinuation<URL, Error>?
     private var task: URLSessionDownloadTask?
+    private var tooLarge = false
 
     init(destination: URL, expectedSize: Int64, progress: @escaping @Sendable (Double) -> Void) {
         self.destination = destination
@@ -232,6 +239,15 @@ private final class Downloader: NSObject, URLSessionDownloadDelegate, @unchecked
 
     func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask, didWriteData bytesWritten: Int64,
                     totalBytesWritten: Int64, totalBytesExpectedToWrite: Int64) {
+        // The SHA-256 is checked afterwards; this keeps a wrong or hostile server from filling the
+        // disk first.
+        if totalBytesWritten > expectedSize || totalBytesExpectedToWrite > expectedSize {
+            lock.lock()
+            tooLarge = true
+            lock.unlock()
+            downloadTask.cancel()
+            return
+        }
         let total = totalBytesExpectedToWrite > 0 ? totalBytesExpectedToWrite : expectedSize
         if total > 0 { progress(min(1, Double(totalBytesWritten) / Double(total))) }
     }
@@ -249,8 +265,19 @@ private final class Downloader: NSObject, URLSessionDownloadDelegate, @unchecked
         }
     }
 
+    /// Redirects (GitHub sends downloads to its storage host) must stay on https.
+    func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
+                    newRequest request: URLRequest, completionHandler: @escaping (URLRequest?) -> Void) {
+        completionHandler(request.url.map(UpdateManifest.isAllowed) == true ? request : nil)
+    }
+
     func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
-        if let error {
+        lock.lock()
+        let tooLarge = tooLarge
+        lock.unlock()
+        if tooLarge {
+            finish(.failure(UpdateInstaller.InstallError.tooLarge))
+        } else if let error {
             if (error as? URLError)?.code == .cancelled {
                 finish(.failure(CancellationError()))
             } else {
