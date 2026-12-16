@@ -195,6 +195,9 @@ final class AppModel {
     @ObservationIgnored var epgOtherLastFlush = Date()
     /// Last check whether another band's guide is due for an automatic grab.
     @ObservationIgnored var epgLastAutoCheck = Date.distantPast
+    /// Another profile's BonDriver failed in a grab: automatic grabs leave the other profiles
+    /// alone until the next connection, so it is not retried every minute.
+    @ObservationIgnored var epgOtherGrabFailed = false
     /// The profile whose guide `epg` holds (saved to that profile's file, whatever is current now).
     @ObservationIgnored var epgProfileID: UUID?
     /// False until the saved guide has been read and merged into `epg`: a save before then
@@ -416,6 +419,7 @@ final class AppModel {
         }
         disconnect()
         currentProfileID = profile.id
+        epgOtherGrabFailed = false
         state = .connecting
         generation += 1
         let gen = generation

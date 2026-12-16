@@ -103,11 +103,12 @@ extension AppModel {
         var allLocked = false
     }
 
-    /// `dueOnly`: only BonDrivers whose last full grab is older than `epgAutoGrabInterval`.
+    /// `dueOnly`: only BonDrivers whose last full grab is older than `epgAutoGrabInterval`, and
+    /// no other profiles after one of them failed on this connection.
     private func epgGrabJobs(dueOnly: Bool) -> [EPGGrabJob] {
         guard let profile = currentProfile else { return [] }
         return Self.epgGrabJobs(for: profile, channels: epgChannels(), lastGrab: epgLastGrab,
-                                profiles: profiles, dueOnly: dueOnly)
+                                profiles: dueOnly && epgOtherGrabFailed ? [] : profiles, dueOnly: dueOnly)
     }
 
     /// The BonDrivers a grab based on `profile` (whose channels to visit are `channels`) walks:
@@ -223,6 +224,7 @@ extension AppModel {
             } else if !r.cancelled {
                 // Not an error: automatic grabs of the current profile carry on.
                 p.warning = "\(job.profile.displayName): \(r.failure ?? lockedMessage)"
+                epgOtherGrabFailed = true
             }
         }
         epgGrab = p
