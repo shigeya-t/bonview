@@ -1,5 +1,7 @@
 package io.github.shigeya_t.bonview.ui
 
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -16,9 +18,12 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -27,6 +32,9 @@ import androidx.compose.material.icons.filled.AccessTime
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.ChevronLeft
 import androidx.compose.material.icons.filled.ChevronRight
+import androidx.compose.material.icons.filled.Clear
+import androidx.compose.material.icons.filled.FilterList
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -42,6 +50,8 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.TextField
+import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -56,10 +66,14 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -109,6 +123,19 @@ fun GuideScreen(model: PlayerModel, onBack: () -> Unit, onWatch: () -> Unit) {
   val columns = remember(visible, space) { visible.filter { it.channel.spaceName == space } }
   var dayOffset by rememberSaveable { mutableIntStateOf(0) }
   var selected by remember { mutableStateOf<Pair<ChannelEntry, GuideEvent>?>(null) }
+  // Search (as in the Apple apps): the field in the app bar, and what is searched for a moment
+  // after typing stops. The genre filter dims other programmes in the grid and narrows the results.
+  var searchOpen by rememberSaveable { mutableStateOf(false) }
+  var query by rememberSaveable { mutableStateOf("") }
+  var appliedQuery by rememberSaveable { mutableStateOf("") }
+  var genre by rememberSaveable { mutableIntStateOf(-1) }
+  LaunchedEffect(query) {
+    if (query.isNotBlank()) delay(250)
+    appliedQuery = query
+  }
+  val searching = searchOpen && appliedQuery.isNotBlank()
+  val closeSearch = { searchOpen = false; query = ""; appliedQuery = "" }
+  BackHandler(enabled = searchOpen) { closeSearch() }
   // Moves the now line, the past / on-air marks and the broadcast day.
   val now by produceState(System.currentTimeMillis() / 1000.0) {
     while (true) {
@@ -139,6 +166,25 @@ fun GuideScreen(model: PlayerModel, onBack: () -> Unit, onWatch: () -> Unit) {
       // The day navigation lives in the app bar, so the grid keeps its height in landscape.
       TopAppBar(
         title = {
+          if (searchOpen) {
+            val focus = remember { FocusRequester() }
+            LaunchedEffect(Unit) { focus.requestFocus() }
+            TextField(
+              query, onValueChange = { query = it },
+              placeholder = { Text("番組を検索") },
+              singleLine = true,
+              trailingIcon = {
+                if (query.isNotEmpty()) IconButton(onClick = { query = "" }) { Icon(Icons.Filled.Clear, contentDescription = "消去") }
+              },
+              colors = TextFieldDefaults.colors(
+                focusedContainerColor = Color.Transparent, unfocusedContainerColor = Color.Transparent,
+                focusedIndicatorColor = Color.Transparent, unfocusedIndicatorColor = Color.Transparent,
+              ),
+              keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+              modifier = Modifier.fillMaxWidth().focusRequester(focus),
+            )
+            return@TopAppBar
+          }
           Row(verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = { dayOffset-- }, enabled = dayOffset > 0) { Icon(Icons.Filled.ChevronLeft, contentDescription = "前の日") }
             // Tap the date to jump to any day of the guide.
@@ -163,12 +209,18 @@ fun GuideScreen(model: PlayerModel, onBack: () -> Unit, onWatch: () -> Unit) {
             }
           }
         },
-        navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "戻る") } },
+        navigationIcon = {
+          IconButton(onClick = if (searchOpen) closeSearch else onBack) {
+            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = if (searchOpen) "検索を終了" else "戻る")
+          }
+        },
         actions = {
-          TextButton(onClick = { dayOffset = 0; scrollToNow() }) {
-            Icon(Icons.Filled.AccessTime, contentDescription = null, Modifier.size(18.dp))
-            Spacer(Modifier.width(4.dp))
-            Text("現在")
+          if (!searchOpen) {
+            IconButton(onClick = { searchOpen = true }) { Icon(Icons.Filled.Search, contentDescription = "番組を検索") }
+          }
+          GenreButton(genre) { genre = it }
+          if (!searchOpen) {
+            IconButton(onClick = { dayOffset = 0; scrollToNow() }) { Icon(Icons.Filled.AccessTime, contentDescription = "現在") }
           }
         },
       )
@@ -180,6 +232,11 @@ fun GuideScreen(model: PlayerModel, onBack: () -> Unit, onWatch: () -> Unit) {
           "チャンネルがありません。番組表にはチャンネルスキャンの結果を使います。",
           modifier = Modifier.padding(24.dp).weight(1f),
         )
+      } else if (searching) {
+        // Every tuning space.
+        GuideSearchResults(model, visible, appliedQuery, genre.takeIf { it >= 0 }, now, epgVersion, Modifier.weight(1f)) { e, ev ->
+          selected = e to ev
+        }
       } else {
         if (spaces.size > 1) {
           PrimaryScrollableTabRow(selectedTabIndex = spaces.indexOf(space).coerceAtLeast(0), edgePadding = 8.dp) {
@@ -192,7 +249,10 @@ fun GuideScreen(model: PlayerModel, onBack: () -> Unit, onWatch: () -> Unit) {
           value = model.guide(columns, from, to)
         }
         LaunchedEffect(Unit) { scrollToNow() }
-        GuideGrid(model, columns, events, from, now, verticalScroll, Modifier.weight(1f), onTune = { model.tune(it); onWatch() }) { e, ev ->
+        GuideGrid(
+          model, columns, events, from, now, genre.takeIf { it >= 0 }, verticalScroll, Modifier.weight(1f),
+          onTune = { model.tune(it); onWatch() },
+        ) { e, ev ->
           selected = e to ev
         }
       }
@@ -219,6 +279,7 @@ private fun GuideGrid(
   events: List<List<GuideEvent>>,
   dayStart: Double,
   now: Double,
+  genre: Int?,
   verticalScroll: androidx.compose.foundation.ScrollState,
   modifier: Modifier,
   onTune: (ChannelEntry) -> Unit,
@@ -265,7 +326,7 @@ private fun GuideGrid(
                 val s = maxOf(ev.start, dayStart)
                 val en = minOf(ev.end, dayStart + 24 * 3600)
                 EventBlock(
-                  ev, past = ev.end <= now, onAir = ev.start <= now && now < ev.end,
+                  ev, past = ev.end <= now, onAir = ev.start <= now && now < ev.end, dimmed = genre != null && ev.genre != genre,
                   modifier = Modifier.offset(y = minuteHeight * ((s - dayStart) / 60).toFloat())
                     .width(columnWidth).height(maxOf(minuteHeight * ((en - s) / 60).toFloat(), 1.dp))
                     .clickable { onSelect(e, ev) },
@@ -291,10 +352,12 @@ private fun genreColor(genre: Int?): Color {
 }
 
 @Composable
-private fun EventBlock(ev: GuideEvent, past: Boolean, onAir: Boolean, modifier: Modifier) {
+private fun EventBlock(ev: GuideEvent, past: Boolean, onAir: Boolean, dimmed: Boolean, modifier: Modifier) {
   val base = MaterialTheme.colorScheme.surface
   Column(
     modifier
+      // Not of the genre filtered for.
+      .alpha(if (dimmed) 0.3f else 1f)
       .background(base)
       .background(genreColor(ev.genre).copy(alpha = if (past) 0.10f else 0.28f))
       .then(if (onAir) Modifier.border(1.5.dp, MaterialTheme.colorScheme.primary) else Modifier.border(0.25.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.5f)))
@@ -310,6 +373,110 @@ private fun EventBlock(ev: GuideEvent, past: Boolean, onAir: Boolean, modifier: 
     if (ev.text.isNotEmpty()) {
       Text(ev.text, fontSize = 10.sp, lineHeight = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = alpha))
     }
+  }
+}
+
+/** The genre filter: all genres or one (content_nibble_level_1). */
+@Composable
+private fun GenreButton(genre: Int, onGenre: (Int) -> Unit) {
+  var open by remember { mutableStateOf(false) }
+  Box {
+    IconButton(onClick = { open = true }) {
+      Icon(
+        Icons.Filled.FilterList, contentDescription = Genre.name(genre)?.let { "ジャンル: $it" } ?: "ジャンル",
+        tint = if (genre >= 0) MaterialTheme.colorScheme.primary else androidx.compose.material3.LocalContentColor.current,
+      )
+    }
+    DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+      (listOf(-1 to "すべてのジャンル") + Genre.names.mapIndexed { i, n -> i to n }).forEach { (i, name) ->
+        DropdownMenuItem(
+          text = { Text(name) },
+          leadingIcon = { if (i == genre) Icon(Icons.Filled.Check, contentDescription = "選択中") else Spacer(Modifier.size(24.dp)) },
+          onClick = { onGenre(i); open = false },
+        )
+      }
+    }
+  }
+}
+
+/**
+ * Search results: programmes from now on of every channel in the list, by start time, under a
+ * heading per broadcast day.
+ */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun GuideSearchResults(
+  model: PlayerModel,
+  entries: List<ChannelEntry>,
+  query: String,
+  genre: Int?,
+  now: Double,
+  epgVersion: Int,
+  modifier: Modifier,
+  onSelect: (ChannelEntry, GuideEvent) -> Unit,
+) {
+  val limit = 500
+  val hits by produceState<List<Pair<ChannelEntry, GuideEvent>>?>(null, entries, query, genre, now, epgVersion) {
+    value = model.searchGuide(entries, query, genre, now, limit)
+  }
+  val list = hits ?: return Box(modifier)
+  if (list.isEmpty()) {
+    Box(modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+      Text("「$query」に一致する番組はありません", color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(24.dp))
+    }
+    return
+  }
+  val days = remember(list) {
+    list.groupBy { broadcastDay(Instant.ofEpochSecond(it.second.start.toLong()).atZone(jst)) }
+  }
+  LazyColumn(modifier.fillMaxWidth()) {
+    item {
+      Text(
+        if (list.size >= limit) "$limit 件以上（先頭の $limit 件）" else "${list.size} 件",
+        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+      )
+    }
+    for ((day, hits) in days) {
+      stickyHeader(key = "day-$day") {
+        Text(
+          day.format(dayFormat), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary,
+          modifier = Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainer).padding(horizontal = 16.dp, vertical = 6.dp),
+        )
+      }
+      items(hits, key = { (e, ev) -> "${e.id}-${ev.id}" }) { (e, ev) ->
+        SearchResultRow(model, e, ev, now) { onSelect(e, ev) }
+        HorizontalDivider()
+      }
+    }
+  }
+}
+
+@Composable
+private fun SearchResultRow(model: PlayerModel, e: ChannelEntry, ev: GuideEvent, now: Double, onClick: () -> Unit) {
+  Column(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+      val start = Instant.ofEpochSecond(ev.start.toLong()).atZone(jst)
+      val end = Instant.ofEpochSecond(ev.end.toLong()).atZone(jst)
+      val secondary = MaterialTheme.colorScheme.onSurfaceVariant
+      Text("${start.format(timeFormat)}〜${end.format(timeFormat)}", style = MaterialTheme.typography.bodySmall, color = secondary)
+      StationLogo(model, e.channel.originalNetworkId, e.service.id, height = 12.dp)
+      Text(
+        listOfNotNull(e.numberText, e.service.displayName).joinToString(" "),
+        style = MaterialTheme.typography.bodySmall, color = secondary, maxLines = 1, overflow = TextOverflow.Ellipsis,
+        modifier = Modifier.weight(1f, fill = false),
+      )
+      if (ev.start <= now) Text("放送中", style = MaterialTheme.typography.bodySmall, color = Color.Red)
+      Spacer(Modifier.weight(1f))
+      Genre.name(ev.genre)?.let {
+        Text(
+          it, style = MaterialTheme.typography.labelSmall,
+          modifier = Modifier.background(genreColor(ev.genre).copy(alpha = 0.35f), MaterialTheme.shapes.small)
+            .padding(horizontal = 6.dp, vertical = 1.dp),
+        )
+      }
+    }
+    Text(ev.title, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
   }
 }
 

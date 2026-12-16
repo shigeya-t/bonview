@@ -10,6 +10,12 @@ struct ProgramGuideView: View {
     @State private var dayOffset = 0
     @State private var selected: String?
     @State private var scrollTarget: Int?
+    /// The search field, and what is searched for (a moment after typing stops).
+    @State private var query = ""
+    @State private var appliedQuery = ""
+    /// Genre filter (content_nibble_level_1), -1 for all: dims other programmes in the grid and
+    /// narrows the search results.
+    @State private var genre = -1
 
     static let columnWidth: CGFloat = 156
     static let timeColumnWidth: CGFloat = 30
@@ -19,11 +25,18 @@ struct ProgramGuideView: View {
     #if os(macOS)
     private static let spacePlacement = ToolbarItemPlacement.navigation
     private static let dayPlacement = ToolbarItemPlacement.automatic
+    private static let genrePlacement = ToolbarItemPlacement.automatic
     #else
     // iOS: the tuning space switch in the navigation bar, the day controls in the bottom bar.
     private static let spacePlacement = ToolbarItemPlacement.principal
     private static let dayPlacement = ToolbarItemPlacement.bottomBar
+    private static let genrePlacement = ToolbarItemPlacement.primaryAction
     #endif
+
+    private var genreFilter: UInt8? { genre >= 0 ? UInt8(genre) : nil }
+    private var search: EPGSearch { EPGSearch(query: appliedQuery, genre: genreFilter) }
+    /// Showing search results instead of the grid.
+    private var isSearching: Bool { !search.terms.isEmpty }
 
     static let jst = TimeZone(identifier: "Asia/Tokyo")!
     static let calendar: Calendar = {
@@ -64,11 +77,28 @@ struct ProgramGuideView: View {
             if entries.isEmpty {
                 ContentUnavailableView("チャンネルがありません", systemImage: "list.bullet.rectangle",
                                        description: Text("番組表にはチャンネルスキャンの結果を使います。"))
+            } else if isSearching {
+                // Every tuning space.
+                GuideSearchResults(search: search, entries: entries)
             } else {
                 grid(entries.filter { $0.channel.spaceName == currentSpace })
             }
             Divider()
             GuideStatusBar()
+        }
+        #if os(macOS)
+        .searchable(text: $query, prompt: "番組を検索")
+        #else
+        // Always shown: the grid opens scrolled to the current hour, so a drawer would stay hidden.
+        .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "番組を検索")
+        #endif
+        .task(id: query) {
+            // Searching every programme on each key press would be wasted work while typing.
+            if !query.trimmingCharacters(in: .whitespaces).isEmpty {
+                try? await Task.sleep(for: .milliseconds(250))
+                if Task.isCancelled { return }
+            }
+            appliedQuery = query
         }
         .toolbar {
             ToolbarItem(placement: Self.spacePlacement) {
@@ -77,8 +107,11 @@ struct ProgramGuideView: View {
                 }
                 .pickerStyle(.segmented)
                 .labelsHidden()
+                .disabled(isSearching)
             }
+            ToolbarItem(placement: Self.genrePlacement) { genreMenu }
             ToolbarItemGroup(placement: Self.dayPlacement) {
+                if !isSearching {
                 Button { dayOffset = max(0, dayOffset - 1) } label: { Label("前の日", systemImage: "chevron.left") }
                     .disabled(dayOffset == 0)
                 Picker("日付", selection: $dayOffset) {
@@ -95,9 +128,29 @@ struct ProgramGuideView: View {
                     scrollTarget = nowScrollHour
                 } label: { Label("現在", systemImage: "clock") }
                     .help("現在の時刻へ移動")
+                }
             }
         }
         .navigationTitle("番組表")
+    }
+
+    private var genreMenu: some View {
+        Menu {
+            Picker("ジャンル", selection: $genre) {
+                Text("すべてのジャンル").tag(-1)
+                ForEach(ProgramGenre.names.indices, id: \.self) { i in
+                    Text(ProgramGenre.names[i]).tag(i)
+                }
+            }
+            .pickerStyle(.inline)
+        } label: {
+            Label(genre >= 0 ? ProgramGenre.names[genre] : "ジャンル",
+                  systemImage: genre >= 0 ? "line.3.horizontal.decrease.circle.fill" : "line.3.horizontal.decrease.circle")
+        }
+        #if os(macOS)
+        .labelStyle(.titleAndIcon)
+        #endif
+        .help("ジャンルで絞り込み（番組表ではほかのジャンルを薄く表示）")
     }
 
     private func grid(_ entries: [AppModel.ScannedEntry]) -> some View {
@@ -197,7 +250,8 @@ struct ProgramGuideView: View {
                 let y = s.timeIntervalSince(dayStart) / 60 * Self.pointsPerMinute
                 let h = max(en.timeIntervalSince(s) / 60 * Self.pointsPerMinute, 1)
                 let id = "\(e.id)-\(ev.eventID)"
-                EventBlock(event: ev, past: ev.end! <= now, onAir: ev.start! <= now && now < ev.end!)
+                EventBlock(event: ev, past: ev.end! <= now, onAir: ev.start! <= now && now < ev.end!,
+                           dimmed: genreFilter.map { ev.genre != $0 } ?? false)
                     .frame(width: Self.columnWidth - 1, height: h, alignment: .topLeading)
                     .clipped()
                     .contentShape(Rectangle())
@@ -224,6 +278,8 @@ private struct EventBlock: View {
     let event: EventInfo
     let past: Bool
     let onAir: Bool
+    /// Not of the genre filtered for.
+    var dimmed = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
@@ -243,7 +299,73 @@ private struct EventBlock: View {
         .background(GenreColor.color(event.genre).opacity(past ? 0.10 : 0.28))
         .overlay(alignment: .top) { Rectangle().fill(Color.secondary.opacity(0.45)).frame(height: 0.5) }
         .overlay { if onAir { Rectangle().strokeBorder(Color.accentColor, lineWidth: 1.5) } }
-        .opacity(past ? 0.6 : 1)
+        .opacity((past ? 0.6 : 1) * (dimmed ? 0.3 : 1))
+    }
+}
+
+/// Search results: programmes from now on, of every channel in the list, by start time, under
+/// a heading per broadcast day.
+private struct GuideSearchResults: View {
+    @Environment(AppModel.self) private var model
+    let search: EPGSearch
+    let entries: [AppModel.ScannedEntry]
+    @State private var selected: String?
+
+    static let limit = 500
+
+    var body: some View {
+        let now = model.programClock ?? Date()
+        let hits = model.epg.search(search, services: entries.map(model.epgKey), from: now, limit: Self.limit)
+        let days = Dictionary(grouping: hits) { ProgramGuideView.broadcastDay($0.event.start!) }
+        if hits.isEmpty {
+            ContentUnavailableView.search(text: search.terms.joined(separator: " "))
+        } else {
+            List {
+                Section {
+                    Text(hits.count >= Self.limit ? "\(Self.limit) 件以上（先頭の \(Self.limit) 件）" : "\(hits.count) 件")
+                        .font(.callout).foregroundStyle(.secondary)
+                }
+                ForEach(days.keys.sorted(), id: \.self) { day in
+                    Section(EventFormat.day.string(from: day)) {
+                        ForEach(days[day]!) { hit in
+                            row(hit, now: now)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private func row(_ hit: EPGSearch.Hit, now: Date) -> some View {
+        let e = entries[hit.service], ev = hit.event
+        let id = "\(e.id)-\(ev.eventID)"
+        return Button { selected = id } label: {
+            VStack(alignment: .leading, spacing: 3) {
+                HStack(spacing: 6) {
+                    Text(EventFormat.timeRange(ev)).monospacedDigit()
+                    StationLogo(originalNetworkID: e.channel.originalNetworkID, serviceID: e.service.serviceID, height: 12)
+                    Text([e.numberText, e.service.displayName].compactMap { $0 }.joined(separator: " ")).lineLimit(1)
+                    if ev.start! <= now {
+                        Text("放送中").foregroundStyle(.red)
+                    }
+                    Spacer(minLength: 4)
+                    if let g = ProgramGenre.name(ev.genre) {
+                        Text(g).font(.caption2)
+                            .padding(.horizontal, 5).padding(.vertical, 1)
+                            .background(GenreColor.color(ev.genre).opacity(0.35), in: Capsule())
+                    }
+                }
+                .font(.caption).foregroundStyle(.secondary)
+                Text(ev.title).font(.body.weight(.semibold)).lineLimit(2)
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        // Rows span the window: below the row rather than beside it.
+        .popover(isPresented: Binding(get: { selected == id }, set: { if !$0 { selected = nil } }), arrowEdge: .bottom) {
+            EventDetail(event: ev, entry: e)
+                .presentationCompactAdaptation(.popover)
+        }
     }
 }
 
