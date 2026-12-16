@@ -1,5 +1,6 @@
 package io.github.shigeya_t.bonview.ui
 
+import android.app.Activity
 import android.graphics.Rect
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
@@ -10,14 +11,18 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import io.github.shigeya_t.bonview.Ads
 import io.github.shigeya_t.bonview.BannerAd
 import io.github.shigeya_t.bonview.PlayerModel
@@ -49,6 +54,13 @@ fun App(
   MaterialTheme(colorScheme = if (isSystemInDarkTheme()) darkColorScheme() else lightColorScheme()) {
     var screen by remember { mutableStateOf<Screen>(Screen.Player) }
     val saved = rememberSaveableStateHolder()
+    // Full screen chosen with the button or a swipe up. Kept, with landscape locked, while the
+    // guide or settings opened from it is shown (the iOS app shows them as sheets over it).
+    val activity = LocalContext.current as? Activity
+    val orientation = remember(activity) { activity?.let { OrientationLock(it) } }
+    var lockedFullScreen by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(orientation, lockedFullScreen) { if (lockedFullScreen) orientation?.lockLandscape() }
+    DisposableEffect(orientation) { onDispose { orientation?.release() } }
     if (inPictureInPicture) {
       PictureInPictureContent(model)
       return@MaterialTheme
@@ -64,6 +76,9 @@ fun App(
           onScan = { screen = Screen.Scan },
           onPictureInPicture = onPictureInPicture,
           onVideoBounds = onVideoBounds,
+          orientation = orientation,
+          lockedFullScreen = lockedFullScreen,
+          onLockedFullScreen = { lockedFullScreen = it },
           banner = { BannerAd(ads) },
         )
         Screen.Settings -> {
