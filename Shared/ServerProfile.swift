@@ -80,17 +80,7 @@ enum Preferences {
     private static let profilesKey = "profiles"
     private static let currentKey = "currentProfile"
 
-    /// One-time import of settings saved by development builds (bundle id `local.tvtest.mac`).
-    private static func migrateLegacyDefaults() {
-        let d = UserDefaults.standard
-        guard d.object(forKey: profilesKey) == nil, !d.bool(forKey: "migratedLegacyDefaults"),
-              let old = d.persistentDomain(forName: "local.tvtest.mac") else { return }
-        for (k, v) in old where !k.hasPrefix("NS") && !k.hasPrefix("Apple") { d.set(v, forKey: k) }
-        d.set(true, forKey: "migratedLegacyDefaults")
-    }
-
     static func loadProfiles() -> [ServerProfile] {
-        migrateLegacyDefaults()
         CloudSettings.start()
         guard let data = UserDefaults.standard.data(forKey: profilesKey),
               let list = try? JSONDecoder().decode([ServerProfile].self, from: data) else { return [] }
