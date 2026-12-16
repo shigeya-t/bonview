@@ -149,7 +149,7 @@ public enum UpdateCheck {
         var request = URLRequest(url: url)
         request.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
         guard let (data, response) = try? await session.data(for: request),
-              (response as? HTTPURLResponse)?.statusCode == 200,
+              (response as? HTTPURLResponse)?.statusCode == 200, data.count <= 1 << 20,
               let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return nil }
         return object["body"] as? String
     }
