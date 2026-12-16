@@ -153,7 +153,8 @@ final class GuideStore: @unchecked Sendable {
     // MARK: - Queries
 
     /// `services`: the channel list entries to look up. Events overlapping `from`…`to` (Unix
-    /// seconds) of each, in order; with `eventID`, only that event, with its extended items.
+    /// seconds) of each, in order; with `eventID`, only that event, with its extended items; with
+    /// `search` and / or `genre`, only the events matching them (`EPGSearch`).
     struct Query: Decodable {
         struct Service: Decodable {
             var onid: UInt16?
@@ -164,6 +165,8 @@ final class GuideStore: @unchecked Sendable {
         var from: Double
         var to: Double
         var eventID: UInt16?
+        var search: String?
+        var genre: UInt8?
     }
 
     struct Reply: Encodable {
@@ -187,12 +190,14 @@ final class GuideStore: @unchecked Sendable {
     func query(_ json: [UInt8]) -> [UInt8]? {
         guard let q = try? JSONDecoder().decode(Query.self, from: Data(json)) else { return nil }
         let from = Date(timeIntervalSince1970: q.from), to = Date(timeIntervalSince1970: q.to)
+        let search = EPGSearch(query: q.search ?? "", genre: q.genre)
         let reply: Reply = queue.sync {
             Reply(services: q.services.map { s in
                 guard let key = epg.key(originalNetworkID: s.onid, transportStreamID: s.tsid, serviceID: s.sid) else { return [] }
                 return epg.events(for: key, from: from, to: to).compactMap { ev in
                     guard let start = ev.start, let duration = ev.duration else { return nil }
                     if let id = q.eventID, ev.eventID != id { return nil }
+                    if !search.isEmpty, !search.matches(ev) { return nil }
                     return .init(id: ev.eventID, start: start.timeIntervalSince1970, duration: duration,
                                  title: ev.title, text: ev.text, genre: ev.genre,
                                  extended: q.eventID == nil ? nil : ev.extended.map { .init(heading: $0.heading, text: $0.text) })
