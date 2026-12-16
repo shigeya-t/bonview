@@ -142,12 +142,19 @@ enum SilentEPGUpdate {
     /// The exit code and a one-line summary for `LastRun` (nil: not recorded).
     private static func run(_ o: Options) -> (ExitCode, String?) {
         // Also in the unified log (Console.app, `log stream --predicate 'category == "update-epg"'`).
+        // There, what the user named (servers, often their address) and error texts (which may hold
+        // an address) are private; fixed texts, counts and channel names (broadcast data) are public.
         func log(_ s: String) {
             logger.notice("\(s, privacy: .public)")
             if !o.quiet { printError(s) }
         }
-        func fail(_ code: ExitCode, _ message: String) -> (ExitCode, String?) {
-            logger.error("\(message, privacy: .public)")
+        func log(profile: String, _ s: String) {
+            logger.notice("\(profile, privacy: .private): \(s, privacy: .public)")
+            if !o.quiet { printError("\(profile): \(s)") }
+        }
+        /// `logged`: false when the caller logged it already (with its private parts marked).
+        func fail(_ code: ExitCode, _ message: String, logged: Bool = false) -> (ExitCode, String?) {
+            if !logged { logger.error("\(message, privacy: .public)") }
             printError(message)
             return (code, message)
         }
@@ -179,7 +186,11 @@ enum SilentEPGUpdate {
             base = profiles.first { $0.id == Preferences.currentProfileID } ?? profiles.first
         }
         guard let base else {
-            return fail(.failed, o.profile.map { "BonDriver「\($0)」が見つかりません" } ?? "BonDriver が登録されていません")
+            if let name = o.profile {
+                logger.error("BonDriver が見つかりません: \(name, privacy: .private)")
+                return fail(.failed, "BonDriver「\(name)」が見つかりません", logged: true)
+            }
+            return fail(.failed, "BonDriver が登録されていません")
         }
         let jobs = AppModel.epgGrabJobs(for: base, channels: AppModel.epgChannels(profile: base.id),
                                         lastGrab: Preferences.epgLastGrab(for: base.id),
@@ -190,7 +201,8 @@ enum SilentEPGUpdate {
                 log("更新が必要な番組表はありません")
                 return (.ok, nil)
             }
-            return fail(.failed, "\(base.displayName): チャンネルスキャンを行ってください")
+            logger.error("\(base.displayName, privacy: .private): チャンネルスキャンを行ってください")
+            return fail(.failed, "\(base.displayName): チャンネルスキャンを行ってください", logged: true)
         }
 
         // SIGINT / SIGTERM stop the grab; what was collected is still saved.
@@ -211,7 +223,7 @@ enum SilentEPGUpdate {
         defer { Progress.clear() }
         for (n, job) in jobs.enumerated() {
             if session.isCancelled { break }
-            log("\(job.profile.displayName): \(job.channels.count) チャンネル")
+            log(profile: job.profile.displayName, "\(job.channels.count) チャンネル")
             var progress = Progress(pid: getpid(), started: started, profile: job.profile.displayName,
                                     profileIndex: n, profileCount: jobs.count, channelCount: job.channels.count)
             progress.save()
@@ -253,11 +265,15 @@ enum SilentEPGUpdate {
             if r.failure == nil, !r.cancelled, !r.allLocked {
                 Preferences.setEPGLastGrab(Date(), for: job.profile.id)
                 updated.append(job.profile.displayName)
-                log("\(job.profile.displayName): 完了")
+                log(profile: job.profile.displayName, "完了")
             } else if !r.cancelled {
                 let message = "\(job.profile.displayName): \(r.failure ?? "空きチューナーがないため、チャンネルを切り替えられませんでした")"
                 failures.append(message)
-                logger.error("\(message, privacy: .public)")
+                if let f = r.failure {
+                    logger.error("\(job.profile.displayName, privacy: .private): \(f, privacy: .private)")
+                } else {
+                    logger.error("\(job.profile.displayName, privacy: .private): 空きチューナーがないため、チャンネルを切り替えられませんでした")
+                }
                 printError(message)
             }
         }
@@ -269,7 +285,7 @@ enum SilentEPGUpdate {
         }
         let done = updated.isEmpty ? [] : ["\(updated.joined(separator: "、")) の番組表を更新しました"]
         let summary = (done + failures).joined(separator: "\n")
-        logger.notice("終了: \(summary, privacy: .public)")
+        logger.notice("終了: 更新 \(updated.count, privacy: .public) 件、失敗 \(failures.count, privacy: .public) 件: \(summary, privacy: .private)")
         return (failures.isEmpty ? .ok : .failed, summary)
     }
 
