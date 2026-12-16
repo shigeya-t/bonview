@@ -156,13 +156,62 @@ public enum UpdateCheck {
 }
 
 public enum ReleaseNotes {
-    /// GitHub release Markdown as styled text: headings become bold lines, list markers become
-    /// bullets, inline Markdown (bold, code, links) is kept; tables and the like stay plain text.
-    public static func attributed(_ markdown: String) -> AttributedString {
-        var result = AttributedString()
-        let options = AttributedString.MarkdownParsingOptions(interpretedSyntax: .inlineOnlyPreservingWhitespace,
-                                                              failurePolicy: .returnPartiallyParsedIfPossible)
+    /// A piece of the notes: styled text, or a table (GitHub-flavoured Markdown pipe table).
+    public enum Block: Equatable, Sendable {
+        case text(AttributedString)
+        /// `header` and every row have the same number of cells.
+        case table(header: [AttributedString], rows: [[AttributedString]])
+    }
+
+    /// GitHub release Markdown as blocks of styled text and tables. In text, headings become bold
+    /// lines, list markers become bullets and inline Markdown (bold, code, links) is kept; table cells
+    /// keep inline Markdown too. Other block syntax stays plain text.
+    public static func blocks(_ markdown: String) -> [Block] {
         let lines = markdown.replacingOccurrences(of: "\r\n", with: "\n").components(separatedBy: "\n")
+        var blocks: [Block] = []
+        var text: [String] = []
+        func flushText() {
+            // Blank lines around a table are spacing in the view, not empty lines of text.
+            while text.first?.trimmingCharacters(in: .whitespaces).isEmpty == true { text.removeFirst() }
+            while text.last?.trimmingCharacters(in: .whitespaces).isEmpty == true { text.removeLast() }
+            if !text.isEmpty { blocks.append(.text(attributedText(text))) }
+            text = []
+        }
+        var i = 0
+        while i < lines.count {
+            if i + 1 < lines.count, lines[i].contains("|"), let alignments = delimiterRow(lines[i + 1]) {
+                let header = cells(lines[i])
+                if header.count == alignments {
+                    flushText()
+                    var rows: [[AttributedString]] = []
+                    i += 2
+                    while i < lines.count, lines[i].contains("|"),
+                          !lines[i].trimmingCharacters(in: .whitespaces).isEmpty {
+                        var row = cells(lines[i])
+                        row = Array(row.prefix(header.count)) + Array(repeating: "", count: max(0, header.count - row.count))
+                        rows.append(row.map(inline))
+                        i += 1
+                    }
+                    blocks.append(.table(header: header.map(inline), rows: rows))
+                    continue
+                }
+            }
+            text.append(lines[i])
+            i += 1
+        }
+        flushText()
+        return blocks
+    }
+
+    private static let inlineOptions = AttributedString.MarkdownParsingOptions(
+        interpretedSyntax: .inlineOnlyPreservingWhitespace, failurePolicy: .returnPartiallyParsedIfPossible)
+
+    private static func inline(_ text: String) -> AttributedString {
+        (try? AttributedString(markdown: text, options: inlineOptions)) ?? AttributedString(text)
+    }
+
+    private static func attributedText(_ lines: [String]) -> AttributedString {
+        var result = AttributedString()
         for (i, raw) in lines.enumerated() {
             var line = raw
             var heading = false
@@ -173,11 +222,46 @@ public enum ReleaseNotes {
                 let indent = line[r].prefix { $0 == " " }
                 line.replaceSubrange(r, with: indent + "• ")
             }
-            var part = (try? AttributedString(markdown: line, options: options)) ?? AttributedString(line)
+            var part = inline(line)
             if heading { part.inlinePresentationIntent = .stronglyEmphasized }
             result += part
             if i < lines.count - 1 { result += AttributedString("\n") }
         }
         return result
+    }
+
+    /// The number of columns if `line` is a table's delimiter row (`|---|:--:|`), else nil.
+    private static func delimiterRow(_ line: String) -> Int? {
+        guard line.contains("-") else { return nil }
+        let parts = cells(line)
+        guard !parts.isEmpty, parts.allSatisfy({ $0.range(of: #"^:?-+:?$"#, options: .regularExpression) != nil }),
+              parts.count > 1 || line.contains("|") else { return nil }
+        return parts.count
+    }
+
+    /// A table row's cells, trimmed: outer pipes are optional, `\|` is a literal pipe.
+    private static func cells(_ line: String) -> [String] {
+        var row = line.trimmingCharacters(in: .whitespaces)
+        if row.hasPrefix("|") { row.removeFirst() }
+        if row.hasSuffix("|"), !row.hasSuffix("\\|") { row.removeLast() }
+        var cells: [String] = []
+        var cell = ""
+        var escaped = false
+        for c in row {
+            if escaped {
+                cell.append(c == "|" ? "|" : "\\\(c)")
+                escaped = false
+            } else if c == "\\" {
+                escaped = true
+            } else if c == "|" {
+                cells.append(cell)
+                cell = ""
+            } else {
+                cell.append(c)
+            }
+        }
+        if escaped { cell.append("\\") }
+        cells.append(cell)
+        return cells.map { $0.trimmingCharacters(in: .whitespaces) }
     }
 }

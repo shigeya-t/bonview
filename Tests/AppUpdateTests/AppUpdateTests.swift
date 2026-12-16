@@ -41,11 +41,40 @@ import Testing
         #expect(m.supportsSystem(OperatingSystemVersion(majorVersion: 10, minorVersion: 0, patchVersion: 0)))
     }
 
-    @Test func formatsReleaseNotes() {
-        let notes = ReleaseNotes.attributed("## Mac\n- **字幕**の修正\n  - `code`\n本文")
+    @Test func formatsReleaseNotes() throws {
+        let blocks = ReleaseNotes.blocks("## Mac\n- **字幕**の修正\n  - `code`\n本文")
+        guard blocks.count == 1, case .text(let notes) = blocks[0] else { Issue.record("\(blocks)"); return }
         #expect(String(notes.characters) == "Mac\n• 字幕の修正\n  • code\n本文")
         let heading = notes.runs.first { String(notes[$0.range].characters) == "Mac" }
         #expect(heading?.inlinePresentationIntent == .stronglyEmphasized)
+    }
+
+    @Test func parsesReleaseNoteTables() {
+        let markdown = """
+        ## ダウンロード
+
+        | ファイル | 内容 |
+        |---|:--|
+        | `BonView.zip` | アプリ本体 \\| 署名済み |
+        | SHA256SUMS.txt |
+        | a | b | c |
+
+        以上
+        """
+        let blocks = ReleaseNotes.blocks(markdown)
+        #expect(blocks.count == 3)
+        guard blocks.count == 3, case .text(let before) = blocks[0], case .table(let header, let rows) = blocks[1],
+              case .text(let after) = blocks[2] else { Issue.record("\(blocks)"); return }
+        #expect(String(before.characters) == "ダウンロード")
+        #expect(header.map { String($0.characters) } == ["ファイル", "内容"])
+        #expect(rows.map { $0.map { String($0.characters) } } == [
+            ["BonView.zip", "アプリ本体 | 署名済み"], ["SHA256SUMS.txt", ""], ["a", "b"],
+        ])
+        #expect(rows[0][0].runs.first?.inlinePresentationIntent == .code)
+        #expect(String(after.characters) == "以上")
+        // Pipes without a delimiter row are plain text.
+        guard case .text(let plain) = ReleaseNotes.blocks("a | b\nc | d").first else { Issue.record("not text"); return }
+        #expect(String(plain.characters) == "a | b\nc | d")
     }
 }
 

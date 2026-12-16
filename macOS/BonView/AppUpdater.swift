@@ -27,7 +27,7 @@ final class AppUpdater {
 
     private(set) var phase: Phase = .idle
     private(set) var manifest: UpdateManifest?
-    private(set) var notes: AttributedString?
+    private(set) var notes: [ReleaseNotes.Block]?
     private(set) var lastCheck: Date? = UserDefaults.standard.object(forKey: lastCheckKey) as? Date
     let current = AppVersion(bundle: .main)
     /// The running app's Developer ID team; nil when this build can't install updates.
@@ -129,7 +129,7 @@ final class AppUpdater {
                 phase = .available
                 showWindow()
                 if let notesURL = m.notesURL, let text = await UpdateCheck.fetchNotes(from: notesURL), manifest == m {
-                    notes = ReleaseNotes.attributed(text)
+                    notes = ReleaseNotes.blocks(text)
                 }
             } catch {
                 guard phase == .checking else { return }
@@ -297,7 +297,7 @@ struct UpdateView: View {
         Group {
             if let notes = updater.notes {
                 ScrollView {
-                    Text(notes).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading).padding(8)
+                    ReleaseNotesView(blocks: notes).padding(8)
                 }
             } else {
                 Text("リリースノートは「リリースのページ」で読めます。")
@@ -364,5 +364,41 @@ struct UpdateSettings: View {
             }
         }
         .formStyle(.grouped)
+    }
+}
+
+/// Release notes: styled text and tables.
+private struct ReleaseNotesView: View {
+    let blocks: [ReleaseNotes.Block]
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            ForEach(blocks.indices, id: \.self) { i in
+                switch blocks[i] {
+                case .text(let text):
+                    Text(text)
+                case .table(let header, let rows):
+                    table(header: header, rows: rows)
+                }
+            }
+        }
+        .textSelection(.enabled)
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func table(header: [AttributedString], rows: [[AttributedString]]) -> some View {
+        Grid(alignment: .topLeading, horizontalSpacing: 12, verticalSpacing: 6) {
+            GridRow {
+                ForEach(header.indices, id: \.self) { Text(header[$0]).bold() }
+            }
+            Divider()
+            ForEach(rows.indices, id: \.self) { r in
+                GridRow {
+                    ForEach(rows[r].indices, id: \.self) { Text(rows[r][$0]) }
+                }
+                if r < rows.count - 1 { Divider().opacity(0.5) }
+            }
+        }
+        .fixedSize(horizontal: false, vertical: true)
     }
 }
