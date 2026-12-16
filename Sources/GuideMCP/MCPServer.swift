@@ -21,14 +21,28 @@ public final class MCPServer {
     データは BonView が放送から取得して保存したもので、BonView を起動している間か、BonView --update-epg (画面を表示しない更新) を実行したときに更新されます。
     """
 
+    /// Longest request line read (`LineReader`): tool calls are a few hundred bytes.
+    public static let maxLineLength = 1 << 20
+    /// Most messages in one batch.
+    public static let maxBatch = 64
+
+    /// The reply to a line longer than `maxLineLength` (its content is dropped unread).
+    public func lineTooLong() -> String? {
+        encode(error(id: NSNull(), code: -32600, message: "Request too large"))
+    }
+
     /// Handle one line; returns the response line (nil for notifications and responses).
     public func handle(line: String) -> String? {
+        guard line.utf8.count <= Self.maxLineLength else { return lineTooLong() }
         guard let data = line.data(using: .utf8),
               let message = try? JSONSerialization.jsonObject(with: data) else {
             return encode(error(id: NSNull(), code: -32700, message: "Parse error"))
         }
         if let batch = message as? [Any] {
             guard !batch.isEmpty else { return encode(error(id: NSNull(), code: -32600, message: "Invalid Request")) }
+            guard batch.count <= Self.maxBatch else {
+                return encode(error(id: NSNull(), code: -32600, message: "Too many requests in one batch (at most \(Self.maxBatch))"))
+            }
             let replies = batch.compactMap { handle(message: $0) }
             return replies.isEmpty ? nil : encode(replies)
         }
@@ -92,5 +106,64 @@ public final class MCPServer {
     private func encode(_ value: Any) -> String? {
         guard let data = try? JSONSerialization.data(withJSONObject: value, options: [.withoutEscapingSlashes]) else { return nil }
         return String(decoding: data, as: UTF8.self)
+    }
+}
+
+/// Reads newline-terminated lines from a file descriptor (stdin), never holding more than
+/// `maxLength` bytes of one: a longer line is skipped up to its newline and reported as `nil`
+/// inside `.some` (`readLine` would buffer it whole).
+public final class LineReader {
+    let fd: Int32
+    let maxLength: Int
+    private var buffer: [UInt8] = []
+    private var start = 0
+    private var eof = false
+
+    public init(fd: Int32 = STDIN_FILENO, maxLength: Int = MCPServer.maxLineLength) {
+        self.fd = fd
+        self.maxLength = maxLength
+    }
+
+    /// The next line without its newline (a trailing `\r` is dropped too); `.some(nil)` for a line
+    /// over `maxLength`; `nil` at the end of input.
+    public func next() -> String?? {
+        var skipping = false
+        while true {
+            if let nl = buffer[start...].firstIndex(of: UInt8(ascii: "\n")) {
+                defer { start = nl + 1; compact() }
+                if skipping || nl - start > maxLength { return .some(nil) }
+                var end = nl
+                if end > start, buffer[end - 1] == UInt8(ascii: "\r") { end -= 1 }
+                return .some(String(decoding: buffer[start..<end], as: UTF8.self))
+            }
+            if buffer.count - start > maxLength {
+                // Too long already: drop what is held and the rest of the line as it comes.
+                skipping = true
+                buffer.removeAll(keepingCapacity: true)
+                start = 0
+            }
+            if eof {
+                guard start < buffer.count else { return nil }
+                defer { buffer.removeAll(); start = 0 }
+                return skipping ? .some(nil) : .some(String(decoding: buffer[start...], as: UTF8.self))
+            }
+            var chunk = [UInt8](repeating: 0, count: 1 << 16)
+            let n = chunk.withUnsafeMutableBytes { read(fd, $0.baseAddress, $0.count) }
+            if n > 0 {
+                buffer.append(contentsOf: chunk[..<n])
+            } else if n < 0 && errno == EINTR {
+                continue
+            } else {
+                eof = true
+                if skipping && start >= buffer.count { return .some(nil) }
+            }
+        }
+    }
+
+    private func compact() {
+        if start > 1 << 16 || start == buffer.count {
+            buffer.removeFirst(start)
+            start = 0
+        }
     }
 }

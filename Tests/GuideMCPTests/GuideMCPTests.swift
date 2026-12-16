@@ -208,3 +208,31 @@ private func titles(_ list: Any?) -> [String] {
         #expect((garbage["error"] as! [String: Any])["code"] as? Int == -32700)
     }
 }
+
+@Suite struct MCPInputLimitTests {
+    @Test func batchesAndLinesAreBounded() throws {
+        let f = try Fixture()
+        let server = MCPServer(tools: f.tools, version: "test")
+        let ping = #"{"jsonrpc":"2.0","id":1,"method":"ping"}"#
+        let ok = try #require(server.handle(line: "[" + Array(repeating: ping, count: MCPServer.maxBatch).joined(separator: ",") + "]"))
+        #expect((try JSONSerialization.jsonObject(with: Data(ok.utf8)) as? [Any])?.count == MCPServer.maxBatch)
+        let tooMany = try #require(server.handle(line: "[" + Array(repeating: ping, count: MCPServer.maxBatch + 1).joined(separator: ",") + "]"))
+        #expect(tooMany.contains("-32600"))
+        let long = try #require(server.handle(line: String(repeating: " ", count: MCPServer.maxLineLength + 1)))
+        #expect(long.contains("too large"))
+    }
+
+    @Test func lineReaderSkipsOverlongLines() throws {
+        let pipe = Pipe()
+        let writer = pipe.fileHandleForWriting
+        let input = "short\r\n" + String(repeating: "x", count: 300_000) + "\nafter\n" + String(repeating: "y", count: 50) + "\nlast"
+        Thread.detachNewThread {
+            try? writer.write(contentsOf: Data(input.utf8))
+            try? writer.close()
+        }
+        let reader = LineReader(fd: pipe.fileHandleForReading.fileDescriptor, maxLength: 100)
+        var lines: [String?] = []
+        while let line = reader.next() { lines.append(line) }
+        #expect(lines == ["short", nil, "after", String(repeating: "y", count: 50), "last"])
+    }
+}
