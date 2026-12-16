@@ -152,6 +152,7 @@ fun GuideScreen(model: PlayerModel, onBack: () -> Unit, onWatch: () -> Unit) {
   } ?: 1
 
   val verticalScroll = rememberScrollState()
+  var scrolledToNow by rememberSaveable { mutableStateOf(false) }
   val scope = rememberCoroutineScope()
   val density = LocalDensity.current
   fun scrollToNow() {
@@ -248,7 +249,13 @@ fun GuideScreen(model: PlayerModel, onBack: () -> Unit, onWatch: () -> Unit) {
         val events by produceState(initialValue = columns.map { emptyList<GuideEvent>() }, columns, from, epgVersion) {
           value = model.guide(columns, from, to)
         }
-        LaunchedEffect(Unit) { scrollToNow() }
+        // Once: coming back from the search results keeps where the grid was.
+        LaunchedEffect(Unit) {
+          if (!scrolledToNow) {
+            scrolledToNow = true
+            scrollToNow()
+          }
+        }
         GuideGrid(
           model, columns, events, from, now, genre.takeIf { it >= 0 }, verticalScroll, Modifier.weight(1f),
           onTune = { model.tune(it); onWatch() },

@@ -130,7 +130,9 @@ class MediaControls(private val context: Context, private val model: PlayerModel
             PlaybackState.ACTION_STOP or PlaybackState.ACTION_SKIP_TO_NEXT or PlaybackState.ACTION_SKIP_TO_PREVIOUS,
         )
         .setState(state, position, if (s.connection == Connection.CONNECTED) 1f else 0f, SystemClock.elapsedRealtime())
-        .apply { if (s.connection == Connection.FAILED) setErrorMessage(s.error ?: "接続できません") }
+        // Not the error text: it can hold the server's address, and the media session is visible
+        // to other apps (controllers, the lock screen).
+        .apply { if (s.connection == Connection.FAILED) setErrorMessage("接続できません") }
         .build(),
     )
     session.isActive = nowPlaying

@@ -9,6 +9,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -81,7 +82,8 @@ fun SettingsScreen(
   val backgroundPlayback by model.backgroundPlayback.collectAsState()
   val deinterlace by model.deinterlace.collectAsState()
   val currentId by model.currentProfileId.collectAsState()
-  val state by model.state.collectAsState()
+  val connected by model.stateOf { it.connection == SessionState.Connection.CONNECTED }
+  val ffmpegVersion = remember { NativeCore.ffmpegVersion() }
   val context = LocalContext.current
   var importError by remember { mutableStateOf<String?>(null) }
   val importer = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
@@ -121,7 +123,7 @@ fun SettingsScreen(
               "${p.address}:${p.port}  ${p.bonDriver}",
               style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
-            if (p.id == currentId && state.connection == SessionState.Connection.CONNECTED) {
+            if (p.id == currentId && connected) {
               Text("接続中", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
             }
           }
@@ -151,7 +153,6 @@ fun SettingsScreen(
       if (profiles.isNotEmpty()) {
         HorizontalDivider()
         SectionHeader("チャンネル")
-        val connected = state.connection == SessionState.Connection.CONNECTED
         SettingsRow(
           "チャンネルスキャン",
           if (scanned.isEmpty()) "未スキャン" else "${scanned.size} 物理チャンネル",
@@ -215,7 +216,7 @@ fun SettingsScreen(
       HorizontalDivider()
       SectionHeader("情報")
       Text(
-        "BonView ${BuildConfig.VERSION_NAME}\nFFmpeg ${NativeCore.ffmpegVersion()} (LGPL 2.1)",
+        "BonView ${BuildConfig.VERSION_NAME}\nFFmpeg $ffmpegVersion (LGPL 2.1)",
         style = MaterialTheme.typography.bodySmall,
         modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
       )
@@ -277,7 +278,7 @@ fun ServerEditor(
     ) {
       OutlinedTextField(p.name, { p = p.copy(name = it) }, label = { Text("表示名") }, singleLine = true, modifier = Modifier.fillMaxWidth())
       Text("接続方式", style = MaterialTheme.typography.labelLarge)
-      Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+      FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         for (kind in ServerProfile.Kind.entries) {
           FilterChip(
             selected = p.kind == kind,
@@ -307,7 +308,7 @@ fun ServerEditor(
             placeholder = { Text("BonDriver_PT3-T.dll / ProxyExのグループ名") }, singleLine = true, modifier = Modifier.fillMaxWidth(),
           )
           Text("チャンネルロック", style = MaterialTheme.typography.labelLarge)
-          Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+          FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             val locks = listOf(0 to "なし (0)", 1 to "1", 2 to "2", 3 to "3", 255 to "占有 (255)")
             // Any other value (from an .ini) is listed too, so it stays visible and selected.
             val all = if (locks.any { it.first == p.channelLock }) locks else locks + (p.channelLock to "${p.channelLock}")

@@ -29,7 +29,8 @@ private class VideoGLView(context: Context, session: Long) : GLSurfaceView(conte
 
   fun setPlaying(on: Boolean) {
     playing = on
-    if (on && renderMode != RENDERMODE_CONTINUOUSLY) renderMode = RENDERMODE_CONTINUOUSLY
+    // Always set: the GL thread may be about to switch to WHEN_DIRTY (it re-checks `playing` after).
+    if (on) renderMode = RENDERMODE_CONTINUOUSLY
   }
 
   init {
@@ -53,6 +54,9 @@ private class VideoGLView(context: Context, session: Long) : GLSurfaceView(conte
         } else if (++idleFrames >= 60) {
           // Drawn again only when the surface changes, or when playback starts.
           renderMode = RENDERMODE_WHEN_DIRTY
+          // Playback may have started after `playing` was read above: setPlaying's CONTINUOUSLY
+          // could then have come before this WHEN_DIRTY and been lost.
+          if (playing) renderMode = RENDERMODE_CONTINUOUSLY
         }
       }
     })
