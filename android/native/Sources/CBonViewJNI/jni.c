@@ -91,6 +91,13 @@ static jbyteArray j_epg_query(JNIEnv *env, jclass cls, jlong s, jbyteArray json)
 static void j_gl_reset(JNIEnv *env, jclass cls, jlong s) { bv_session_gl_reset(s); }
 static void j_gl_draw(JNIEnv *env, jclass cls, jlong s, jint w, jint h) { bv_session_gl_draw(s, w, h); }
 
+static jbyteArray j_parse_server_config(JNIEnv *env, jclass cls, jbyteArray json) {
+    char *out = NULL;
+    size_t len = 0;
+    WITH_BYTES(json, out = bv_parse_server_config((const char *)bytes, (size_t)n, &len));
+    return take_bytes(env, out, len);
+}
+
 static jstring j_ffmpeg_version(JNIEnv *env, jclass cls) {
     const char *v = bv_ffmpeg_version();
     return (*env)->NewStringUTF(env, v ? v : "");
@@ -121,6 +128,7 @@ static const JNINativeMethod methods[] = {
     {"epgQuery", "(J[B)[B", (void *)j_epg_query},
     {"glReset", "(J)V", (void *)j_gl_reset},
     {"glDraw", "(JII)V", (void *)j_gl_draw},
+    {"parseServerConfig", "([B)[B", (void *)j_parse_server_config},
     {"ffmpegVersion", "()Ljava/lang/String;", (void *)j_ffmpeg_version},
 };
 

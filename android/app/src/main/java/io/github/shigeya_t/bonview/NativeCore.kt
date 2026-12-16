@@ -48,5 +48,7 @@ object NativeCore {
   @JvmStatic external fun glReset(session: Long)
   /** GL thread: draws the picture due now. */
   @JvmStatic external fun glDraw(session: Long, width: Int, height: Int)
+  /** A server settings file: `{text, fileName}` JSON → `{kind, proxy | tunnel}` or `{error}` (ServerConfigFile.swift). */
+  @JvmStatic external fun parseServerConfig(json: ByteArray): ByteArray?
   @JvmStatic external fun ffmpegVersion(): String
 }

@@ -159,6 +159,7 @@ class PlayerModel(application: Application) : AndroidViewModel(application) {
     val cur = new.current
     if (cur != null && !new.tuning && !new.locked && (cur != old.current || new.selectedService != old.selectedService)) {
       settings.setLastChannel(profile.id, cur.space, cur.index, new.selectedService)
+      new.selectedService?.let { settings.setLastService(profile.id, cur.space, cur.index, it) }
     }
     new.scan?.let { scan ->
       if (!scan.running && scan.id != handledScan) {
@@ -292,8 +293,10 @@ class PlayerModel(application: Application) : AndroidViewModel(application) {
     tune(if (i < 0) all.first() else all[(i + delta).mod(all.size)])
   }
 
+  /** A physical channel: `service`, else the one last watched there (also in an earlier run), else the first. */
   fun tune(channel: SessionState.Channel, service: Int? = null) {
-    NativeCore.tune(session, channel.space, channel.index, service ?: -1)
+    val last = currentProfile?.let { settings.lastService(it.id, channel.space, channel.index) }
+    NativeCore.tune(session, channel.space, channel.index, service ?: last ?: -1)
   }
 
   fun tune(entry: ChannelEntry) {
@@ -379,6 +382,13 @@ class PlayerModel(application: Application) : AndroidViewModel(application) {
     NativeCore.disconnect(session)
     loadChannels()
     if (active) connect()
+  }
+
+  /** From the server menu on the player: switch to `id` and play, also after playback was stopped. */
+  fun switchServer(id: String) {
+    // Not from the background: a foreground service can't be started there to keep it playing.
+    if (visible) active = true
+    selectProfile(id)
   }
 
   fun saveProfile(profile: ServerProfile) {

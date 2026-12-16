@@ -1,6 +1,11 @@
 package io.github.shigeya_t.bonview.ui
 
 import android.app.Activity
+import android.content.Context
+import android.net.Uri
+import android.provider.OpenableColumns
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -16,6 +21,9 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.FileOpen
+import androidx.compose.material.icons.filled.Remove
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
@@ -48,6 +56,10 @@ import io.github.shigeya_t.bonview.NativeCore
 import io.github.shigeya_t.bonview.PlayerModel
 import io.github.shigeya_t.bonview.ServerProfile
 import io.github.shigeya_t.bonview.SessionState
+import java.io.ByteArrayOutputStream
+import java.nio.ByteBuffer
+import java.nio.charset.Charset
+import java.nio.charset.CodingErrorAction
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -57,6 +69,7 @@ fun SettingsScreen(
   onBack: () -> Unit,
   onEdit: (ServerProfile) -> Unit,
   onAdd: () -> Unit,
+  onImported: (ServerProfile) -> Unit,
   onScan: () -> Unit,
   onEditChannels: () -> Unit,
   onLicenses: () -> Unit,
@@ -69,6 +82,23 @@ fun SettingsScreen(
   val deinterlace by model.deinterlace.collectAsState()
   val currentId by model.currentProfileId.collectAsState()
   val state by model.state.collectAsState()
+  val context = LocalContext.current
+  var importError by remember { mutableStateOf<String?>(null) }
+  val importer = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+    if (uri == null) return@rememberLauncherForActivityResult
+    runCatching { readConfigFile(context, uri) }
+      .mapCatching { (text, name) -> ServerProfile.fromConfigFile(text, name).getOrThrow() }
+      .onSuccess(onImported)
+      .onFailure { importError = it.message ?: "設定ファイルを読めません" }
+  }
+  importError?.let { message ->
+    AlertDialog(
+      onDismissRequest = { importError = null },
+      title = { Text("設定ファイルを読み込めません") },
+      text = { Text(message) },
+      confirmButton = { TextButton(onClick = { importError = null }) { Text("OK") } },
+    )
+  }
   Scaffold(
     topBar = {
       TopAppBar(
@@ -104,6 +134,19 @@ fun SettingsScreen(
       ) {
         Icon(Icons.Filled.Add, contentDescription = null)
         Text("サーバーを追加")
+      }
+      Row(
+        Modifier.fillMaxWidth().clickable { importer.launch(arrayOf("*/*")) }.padding(horizontal = 20.dp, vertical = 14.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
+      ) {
+        Icon(Icons.Filled.FileOpen, contentDescription = null)
+        Column {
+          Text("設定ファイルから読み込む…")
+          Text(
+            "BonDriver_Proxy.ini / .conf、BonDriver_Tunnel の ini",
+            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+          )
+        }
       }
       if (profiles.isNotEmpty()) {
         HorizontalDivider()
@@ -265,7 +308,10 @@ fun ServerEditor(
           )
           Text("チャンネルロック", style = MaterialTheme.typography.labelLarge)
           Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            for ((value, label) in listOf(0 to "なし (0)", 1 to "1", 2 to "2", 3 to "3", 255 to "占有 (255)")) {
+            val locks = listOf(0 to "なし (0)", 1 to "1", 2 to "2", 3 to "3", 255 to "占有 (255)")
+            // Any other value (from an .ini) is listed too, so it stays visible and selected.
+            val all = if (locks.any { it.first == p.channelLock }) locks else locks + (p.channelLock to "${p.channelLock}")
+            for ((value, label) in all) {
               FilterChip(selected = p.channelLock == value, onClick = { p = p.copy(channelLock = value) }, label = { Text(label) })
             }
           }
@@ -285,9 +331,54 @@ fun ServerEditor(
           )
         }
       }
+      SecondsStepper("接続タイムアウト", p.connectTimeout) { p = p.copy(connectTimeout = it) }
+      if (p.kind == ServerProfile.Kind.TUNNEL) {
+        SecondsStepper("送受信タイムアウト", p.sendRecvTimeout) { p = p.copy(sendRecvTimeout = it) }
+      }
       if (!isNew) {
         TextButton(onClick = { onDelete(initial) }) { Text("このサーバーを削除", color = MaterialTheme.colorScheme.error) }
       }
     }
   }
 }
+
+/** "label: N 秒" with − / + buttons (1–120 s), like the Apple apps' Stepper. */
+@Composable
+private fun SecondsStepper(label: String, value: Int, onChange: (Int) -> Unit) {
+  Row(verticalAlignment = Alignment.CenterVertically) {
+    Text("$label: $value 秒", Modifier.weight(1f))
+    IconButton(onClick = { onChange(value - 1) }, enabled = value > ServerProfile.TIMEOUTS.first) {
+      Icon(Icons.Filled.Remove, contentDescription = "$label を短く")
+    }
+    IconButton(onClick = { onChange(value + 1) }, enabled = value < ServerProfile.TIMEOUTS.last) {
+      Icon(Icons.Filled.Add, contentDescription = "$label を長く")
+    }
+  }
+}
+
+/** The text and name of a picked settings file. Windows .ini files are usually Shift_JIS. */
+private fun readConfigFile(context: Context, uri: Uri): Pair<String, String> {
+  val resolver = context.contentResolver
+  val name = resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
+    if (c.moveToFirst()) c.getString(0) else null
+  } ?: uri.lastPathSegment?.substringAfterLast('/') ?: "BonDriver.ini"
+  val bytes = resolver.openInputStream(uri)?.use { input ->
+    // A settings file is a few hundred bytes: refuse anything that is clearly something else.
+    val out = ByteArrayOutputStream()
+    val buffer = ByteArray(8192)
+    while (true) {
+      val n = input.read(buffer)
+      if (n < 0) break
+      out.write(buffer, 0, n)
+      require(out.size() <= MAX_CONFIG_SIZE) { "設定ファイルとしては大きすぎます" }
+    }
+    out.toByteArray()
+  } ?: throw IllegalArgumentException("ファイルを開けません")
+  val utf8 = Charsets.UTF_8.newDecoder()
+    .onMalformedInput(CodingErrorAction.REPORT).onUnmappableCharacter(CodingErrorAction.REPORT)
+  val text = runCatching { utf8.decode(ByteBuffer.wrap(bytes)).toString() }
+    .getOrElse { String(bytes, Charset.forName("windows-31j")) }
+  return text.removePrefix("\uFEFF") to name
+}
+
+private const val MAX_CONFIG_SIZE = 256 * 1024
