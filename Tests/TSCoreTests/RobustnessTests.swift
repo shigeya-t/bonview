@@ -273,6 +273,59 @@ import Testing
         #expect(dec.frame.glyphs.first?.content == .text("〓"))
     }
 
+    @Test func drcsPixelsInTheFrameAreBounded() throws {
+        // One 255 × 255 pattern written over and over without CS: each glyph keeps its own copy.
+        var dec = CaptionDecoder()
+        dec.feed(CaptionBuilder.pesPayload(groupID: 0, groupData: [0x3F, 1, 0x00, 0x6A, 0x70, 0x6E, 0x50]
+            + CaptionBuilder.loop([CaptionBuilder.unit(Self.drcsUnit(count: 1), parameter: 0x30)])))
+        let body: [UInt8] = [0x0C, 0x1B, 0x28, 0x20, 0x41] + [UInt8](repeating: 0x21, count: 70)
+        dec.feed(CaptionBuilder.pesPayload(groupID: 1, groupData: [0x3F] + CaptionBuilder.loop([CaptionBuilder.unit(body)])))
+        let glyphs = dec.frame.glyphs
+        let kept = CaptionDRCS.maxPixels / (255 * 255)
+        #expect(glyphs.count == 70)
+        #expect(glyphs.prefix(kept).allSatisfy { if case .drcs = $0.content { true } else { false } })
+        #expect(glyphs.dropFirst(kept).allSatisfy { $0.content == .text("〓") })
+    }
+
+    @Test func guideAndLogoStoresKeepABoundedNumberOfServices() throws {
+        var store = EPGStore()
+        for sid in 0...EPGStore.maxServices {
+            store.apply(try #require(EIT(EITBuilder.section(table: 0x50, sid: UInt16(sid), tsid: 1, onid: 1, number: 0, last: 0,
+                                                            segmentLast: 0, lastTable: 0x50,
+                                                            events: [.init(id: 1, start: EPGTests.base, minutes: 30, title: "X")]))))
+        }
+        #expect(store.key(originalNetworkID: 1, transportStreamID: 1, serviceID: 0) != nil)
+        #expect(store.key(originalNetworkID: 1, transportStreamID: 1, serviceID: UInt16(EPGStore.maxServices)) == nil)
+
+        var logos = LogoStore()
+        var added = 0
+        for sid in 0..<LogoStore.maxEntries where logos.setLogo(1, originalNetworkID: 1, serviceID: UInt16(sid)) { added += 1 }
+        #expect(added == LogoStore.maxEntries)
+        let extra = logos.setLogo(1, originalNetworkID: 1, serviceID: UInt16(LogoStore.maxEntries))
+        #expect(!extra)
+        let known = logos.setLogo(2, originalNetworkID: 1, serviceID: 0) // known services still change
+        #expect(known)
+    }
+
+    @Test func pendingExtendedFloodOfServicesIsNotQuadratic() throws {
+        // One pending item for each of many services: counting them on every item took minutes.
+        var store = EPGStore()
+        let clock = ContinuousClock()
+        let elapsed = try clock.measure {
+            for sid in 0..<20_000 {
+                store.apply(try #require(EIT(EITBuilder.section(table: 0x58, sid: UInt16(sid), tsid: 1, onid: 1, number: 0, last: 0,
+                                                                segmentLast: 0, lastTable: 0x58,
+                                                                events: [.init(id: 1, start: EPGTests.base, minutes: 30, extended: [("H", "T")])]))))
+            }
+        }
+        #expect(elapsed < .seconds(10))
+        // The items are still there for their basic events.
+        store.apply(try #require(EIT(EITBuilder.section(table: 0x50, sid: 7, tsid: 1, onid: 1, number: 0, last: 0, segmentLast: 0,
+                                                        lastTable: 0x50, events: [.init(id: 1, start: EPGTests.base, minutes: 30, title: "X")]))))
+        let key = EPGServiceKey(originalNetworkID: 1, transportStreamID: 1, serviceID: 7)
+        #expect(store.event(for: key, at: EPGTests.base)?.extended == [ExtendedEventItem(heading: "H", text: "T")])
+    }
+
     @Test func scheduleProgressTracksABoundedNumberOfServices() throws {
         var progress = EITScheduleProgress()
         for sid in 0..<EITScheduleProgress.maxServices {

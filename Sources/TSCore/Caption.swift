@@ -286,6 +286,10 @@ public struct CaptionScreen: Equatable, Sendable {
     private struct CellKey: Hashable, Sendable { var x: Int, y: Int }
     /// Upper bound on glyphs in one frame (a full 960×540 plane of 40×60 cells is 216).
     static let maxGlyphs = 4096
+    /// DRCS pixels of the glyphs in the frame. Each glyph keeps its own copy of the pattern, so
+    /// those placed before `drcs` dropped them stay: past `CaptionDRCS.maxPixels` they are shown
+    /// as 〓 (a full plane of 36-dot patterns is about 280,000).
+    private var drcsPixels = 0
 
     public init() {}
 
@@ -294,6 +298,7 @@ public struct CaptionScreen: Equatable, Sendable {
     public mutating func clear() {
         frame.glyphs.removeAll()
         cellIndex.removeAll()
+        drcsPixels = 0
         hasPosition = false
     }
 
@@ -388,8 +393,9 @@ public struct CaptionScreen: Equatable, Sendable {
         case .cancelLine:
             ensurePosition()
             let top = y - cellH, x0 = x
+            let before = frame.glyphs.count
             frame.glyphs.removeAll { $0.y + $0.height > top + 0.5 && $0.y < y - 0.5 && $0.x >= x0 - 0.5 }
-            reindex()
+            if frame.glyphs.count != before { reindex() }
         case .size(let s): size = s
         // Colours are resolved against the palette in effect at designation time.
         case .foreground(let i): fg = color(i)
@@ -424,21 +430,32 @@ public struct CaptionScreen: Equatable, Sendable {
 
     /// Writing over an occupied cell replaces it. Anything past `maxGlyphs` is dropped: a statement
     /// without CS can keep writing (the active position runs on past the bottom of the plane).
-    private mutating func store(_ g: CaptionGlyph) {
-        guard abs(g.x) < 1e12, abs(g.y) < 1e12 else { return } // keeps the Int key in range
-        let key = CellKey(x: Int(g.x.rounded()), y: Int(g.y.rounded()))
+    private mutating func store(_ glyph: CaptionGlyph) {
+        guard abs(glyph.x) < 1e12, abs(glyph.y) < 1e12 else { return } // keeps the Int key in range
+        let key = CellKey(x: Int(glyph.x.rounded()), y: Int(glyph.y.rounded()))
+        guard cellIndex[key] != nil || frame.glyphs.count < Self.maxGlyphs else { return }
+        let replaced = cellIndex[key].map { Self.pixels(frame.glyphs[$0]) } ?? 0
+        var g = glyph
+        if drcsPixels - replaced + Self.pixels(g) > CaptionDRCS.maxPixels { g.content = .text("〓") }
+        drcsPixels += Self.pixels(g) - replaced
         if let i = cellIndex[key] {
             frame.glyphs[i] = g
-        } else if frame.glyphs.count < Self.maxGlyphs {
+        } else {
             cellIndex[key] = frame.glyphs.count
             frame.glyphs.append(g)
         }
     }
 
+    private static func pixels(_ g: CaptionGlyph) -> Int {
+        if case .drcs(let p) = g.content { p.pixels.count } else { 0 }
+    }
+
     private mutating func reindex() {
         cellIndex.removeAll(keepingCapacity: true)
+        drcsPixels = 0
         for (i, g) in frame.glyphs.enumerated() {
             cellIndex[CellKey(x: Int(g.x.rounded()), y: Int(g.y.rounded()))] = i
+            drcsPixels += Self.pixels(g)
         }
     }
 

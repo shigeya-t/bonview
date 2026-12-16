@@ -17,7 +17,32 @@ public typealias EPGServiceKey = ProgramCache.ServiceKey
 public struct EPGStore: Sendable, Equatable {
     private var services: [EPGServiceKey: [UInt16: EventInfo]] = [:]
     /// Extended items received before their basic event (extended tables cycle separately).
-    private var pendingExtended: [EPGServiceKey: [UInt16: [ExtendedEventItem]]] = [:]
+    private var pendingExtended = PendingExtended()
+
+    /// The pending extended items, counted as they are added and removed: the limit is checked on
+    /// every item, so counting them then would make a flood quadratic.
+    private struct PendingExtended: Sendable, Equatable {
+        private(set) var byService: [EPGServiceKey: [UInt16: [ExtendedEventItem]]] = [:]
+        private(set) var count = 0
+
+        var isEmpty: Bool { byService.isEmpty }
+
+        subscript(key: EPGServiceKey, id: UInt16) -> [ExtendedEventItem]? {
+            get { byService[key]?[id] }
+            set {
+                // Taken out while changed, so the list is not copied (see `insert`).
+                var list = byService.removeValue(forKey: key) ?? [:]
+                let old = newValue.map { list.updateValue($0, forKey: id) } ?? list.removeValue(forKey: id)
+                count += (newValue == nil ? 0 : 1) - (old == nil ? 0 : 1)
+                if !list.isEmpty { byService[key] = list }
+            }
+        }
+
+        mutating func removeAll() {
+            byService.removeAll()
+            count = 0
+        }
+    }
 
     public init() {}
 
@@ -48,6 +73,8 @@ public struct EPGStore: Sendable, Equatable {
     /// Insert events of one service, in order: the same as inserting them one by one, but the list
     /// is taken out of `services` once and the spans are built once.
     private mutating func insert<S: Sequence>(_ events: S, for key: EPGServiceKey) where S.Element == EventInfo {
+        // Untrusted input: a stream naming endless services would grow the guide (and its file).
+        guard services[key] != nil || services.count < Self.maxServices else { return }
         // Take the list out while changing it: `var list = services[key]` would keep a second
         // reference and copy the whole dictionary on every insert.
         var list = services.removeValue(forKey: key) ?? [:]
@@ -60,11 +87,10 @@ public struct EPGStore: Sendable, Equatable {
         guard let start = ev.start, let duration = ev.duration, duration > 0 else { return }
         let old = list[ev.eventID]
         var e = ev
-        if e.extended.isEmpty { e.extended = old?.extended ?? pendingExtended[key]?[ev.eventID] ?? [] }
+        if e.extended.isEmpty { e.extended = old?.extended ?? pendingExtended[key, ev.eventID] ?? [] }
         if e.genre == nil { e.genre = old?.genre }
         if e.text.isEmpty, let t = old?.text, e.title == old?.title { e.text = t }
-        pendingExtended[key]?[ev.eventID] = nil
-        if pendingExtended[key]?.isEmpty == true { pendingExtended[key] = nil }
+        if pendingExtended[key, ev.eventID] != nil { pendingExtended[key, ev.eventID] = nil }
         if old == e { return }
         let end = start.addingTimeInterval(duration)
         var current = spans ?? list.compactMap { id, other in
@@ -89,11 +115,10 @@ public struct EPGStore: Sendable, Equatable {
             if services[key]![eventID]!.extended != items { services[key]![eventID]!.extended = items }
         } else {
             // Bounded on the way in too (untrusted input), not only when pruning.
-            if pendingExtended[key]?[eventID] == nil,
-               pendingExtended.values.reduce(0, { $0 + $1.count }) >= Self.maxPendingExtended {
+            if pendingExtended[key, eventID] == nil, pendingExtended.count >= Self.maxPendingExtended {
                 pendingExtended.removeAll()
             }
-            pendingExtended[key, default: [:]][eventID] = items
+            pendingExtended[key, eventID] = items
         }
     }
 
@@ -102,7 +127,7 @@ public struct EPGStore: Sendable, Equatable {
         for (key, list) in other.services {
             insert(list.values.sorted(by: { ($0.start ?? .distantPast) < ($1.start ?? .distantPast) }), for: key)
         }
-        for (key, list) in other.pendingExtended {
+        for (key, list) in other.pendingExtended.byService {
             for (id, items) in list { setExtended(items, eventID: id, for: key) }
         }
     }
@@ -114,7 +139,7 @@ public struct EPGStore: Sendable, Equatable {
     public mutating func mergeShared(_ other: EPGStore) {
         for (key, theirs) in other.services {
             guard let ours = services.removeValue(forKey: key) else {
-                services[key] = theirs
+                if services.count < Self.maxServices { services[key] = theirs }
                 continue
             }
             func horizon(_ list: [UInt16: EventInfo]) -> Date {
@@ -124,9 +149,10 @@ public struct EPGStore: Sendable, Equatable {
             services[key] = base
             insert(winner.values.sorted(by: { ($0.start ?? .distantPast) < ($1.start ?? .distantPast) }), for: key)
         }
-        for (key, list) in other.pendingExtended {
-            for (id, items) in list where services[key]?[id] == nil && pendingExtended[key]?[id] == nil {
-                pendingExtended[key, default: [:]][id] = items
+        for (key, list) in other.pendingExtended.byService {
+            for (id, items) in list where services[key]?[id] == nil && pendingExtended[key, id] == nil {
+                guard pendingExtended.count < Self.maxPendingExtended else { break }
+                pendingExtended[key, id] = items
             }
         }
     }
@@ -177,11 +203,13 @@ public struct EPGStore: Sendable, Equatable {
             let kept = list.filter { $0.value.end.map { $0 >= date } ?? false }
             services[key] = kept.isEmpty ? nil : kept
         }
-        if pendingExtended.values.reduce(0, { $0 + $1.count }) > Self.maxPendingExtended { pendingExtended.removeAll() }
+        if pendingExtended.count > Self.maxPendingExtended { pendingExtended.removeAll() }
     }
 
     /// About two weeks of events for 50 services.
     static let maxPendingExtended = 50_000
+    /// Services kept (one network carries a few hundred at most); others are ignored.
+    static let maxServices = 4096
 }
 
 extension EPGStore: Codable {
@@ -199,7 +227,7 @@ extension EPGStore: Codable {
     public init(from decoder: Decoder) throws {
         guard let c = try? decoder.container(keyedBy: CodingKeys.self),
               try c.decode(Int.self, forKey: .decoderRevision) == ARIBString.decoderRevision else { throw StaleData() }
-        for s in try c.decode([Service].self, forKey: .services) {
+        for s in try c.decode([Service].self, forKey: .services) where services.count < Self.maxServices {
             services[s.key] = Dictionary(s.events.map { ($0.eventID, $0) }, uniquingKeysWith: { _, b in b })
         }
     }
