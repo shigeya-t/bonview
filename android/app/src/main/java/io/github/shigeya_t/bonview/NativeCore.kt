@@ -38,8 +38,12 @@ object NativeCore {
   @JvmStatic external fun cancelScan(session: Long)
   /** `{"scan": [ScannedChannel], "visible": ["space-ch-sid", ...]}` (for the guide grab). */
   @JvmStatic external fun setChannels(session: Long, json: ByteArray)
-  /** Programme guide grab on a second connection; progress in the state's `grab`. */
-  @JvmStatic external fun startEpgGrab(session: Long)
+  /**
+   * Programme guide grab on a second connection; progress in the state's `grab`.
+   * `{"auto", "currentDue", "others": [{"name", "server", "scan", "order", "hidden", "due"}]}`:
+   * other profiles are visited for the bands the current one does not receive (Scan.swift).
+   */
+  @JvmStatic external fun startEpgGrab(session: Long, json: ByteArray)
   @JvmStatic external fun cancelEpgGrab(session: Long)
   @JvmStatic external fun clearEpg(session: Long)
   /** Guide lookup (Guide.swift `GuideStore.Query` → `Reply`). */

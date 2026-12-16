@@ -135,8 +135,12 @@ struct SessionState: Encodable {
         var current = ""
         var cancelled = false
         var error: String?
-        /// Finished without error or cancel: the app records the time of the last full grab.
+        /// Finished without error or cancel.
         var succeeded = false
+        /// Profiles whose BonDriver was walked completely: the app records their last full grab.
+        var done: [String] = []
+        /// Another profile's BonDriver failed (not an error: the current one's grab went on).
+        var warning: String?
     }
 }
 
@@ -168,7 +172,7 @@ final class Session: @unchecked Sendable {
     // Scan and grab (Scan.swift); `lock`.
     var scanner: ChannelScanner?
     var scanCount = 0
-    var grabber: EPGGrabber?
+    var grabRun: GrabRun?
     var grabCount = 0
     /// Transport stream the guide grab is on (for the tuner sharing check).
     var grabbingTSID: UInt16?

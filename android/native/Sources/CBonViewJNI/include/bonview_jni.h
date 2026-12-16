@@ -39,7 +39,7 @@ void bv_session_cancel_scan(int64_t session);
 /// The saved scan and the channel list: {"scan": [ScannedChannel], "visible": ["space-ch-sid", ...]}.
 void bv_session_set_channels(int64_t session, const char *json, size_t length);
 /// Programme guide grab on a second connection; progress in the state's `grab`.
-void bv_session_start_epg_grab(int64_t session);
+void bv_session_start_epg_grab(int64_t session, const char *json, size_t length);
 void bv_session_cancel_epg_grab(int64_t session);
 void bv_session_clear_epg(int64_t session);
 /// Guide lookup (see Guide.swift for the request and reply); the reply is malloc'd JSON.

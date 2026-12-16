@@ -45,7 +45,13 @@ fun ScanScreen(model: PlayerModel, onBack: () -> Unit) {
   var startedAfter by remember { mutableStateOf<Int?>(null) }
   val scan = state.scan?.takeIf { s -> startedAfter.let { it != null && s.id > it } }
   val running = scan?.running == true
-  var selected by remember { mutableStateOf(state.spaces.filter { it.channels.isNotEmpty() }.map { it.index }.toSet()) }
+  val previous by model.scanned.collectAsState()
+  // Tuning spaces never scanned before, or all on the first scan (as in the Apple apps).
+  var selected by remember {
+    val all = state.spaces.filter { it.channels.isNotEmpty() }.map { it.index }
+    val scanned = previous.map { it.space }.toSet()
+    mutableStateOf(all.filter { it !in scanned }.ifEmpty { all }.toSet())
+  }
 
   Scaffold(
     topBar = {
@@ -76,8 +82,9 @@ fun ScanScreen(model: PlayerModel, onBack: () -> Unit) {
             ) {
               Checkbox(checked = on, onCheckedChange = { selected = if (it) selected + space.index else selected - space.index })
               Text(space.name, Modifier.weight(1f))
+              val n = previous.count { it.space == space.index }
               Text(
-                "${space.channels.size} ch",
+                "${space.channels.size} ch" + if (n > 0) "・前回 $n 件" else "",
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(end = 16.dp),
               )
@@ -114,7 +121,16 @@ fun ScanScreen(model: PlayerModel, onBack: () -> Unit) {
       LazyColumn(Modifier.weight(1f)) {
         items(scan.found, key = { it.id }) { ch ->
           Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
-            Text("${ch.spaceName} ${ch.channelName}", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+              Text(
+                "${ch.spaceName} ${ch.channelName}", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.weight(1f),
+              )
+              Text(
+                "TSID 0x%04X".format(ch.transportStreamId),
+                style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+              )
+            }
             Text(
               ch.services.filter { it.isViewable }.joinToString("、") { it.displayName }.ifEmpty { "（視聴できるサービスなし）" },
               maxLines = 2, overflow = TextOverflow.Ellipsis,

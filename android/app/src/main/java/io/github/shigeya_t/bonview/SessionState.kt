@@ -92,6 +92,10 @@ data class SessionState(
     val cancelled: Boolean,
     val error: String?,
     val succeeded: Boolean,
+    /** Profiles whose BonDriver was walked completely. */
+    val done: List<String>,
+    /** Another profile's BonDriver failed (the current one's grab went on). */
+    val warning: String?,
   )
 
   val currentService: Service? get() = services.firstOrNull { it.id == selectedService }
@@ -144,6 +148,8 @@ data class SessionState(
             it.getInt("id"), it.optBoolean("running"), it.optInt("index"), it.optInt("total"), it.optString("current"),
             it.optBoolean("cancelled"),
             it.optStringOrNull("error"), it.optBoolean("succeeded"),
+            it.optJSONArray("done")?.let { a -> List(a.length()) { i -> a.getString(i) } } ?: emptyList(),
+            it.optStringOrNull("warning"),
           )
         },
         epgVersion = o.optInt("epgVersion"),
