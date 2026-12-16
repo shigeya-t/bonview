@@ -93,11 +93,49 @@ final class GuideStore: @unchecked Sendable {
         lastSave = monotonicSeconds()
         guard dirty, let profile = _profile, let path = path(profile) else { return }
         dirty = false
-        var store = epg
+        write(epg, to: path)
+    }
+
+    private func write(_ store: EPGStore, to path: String) {
+        var store = store
         store.prune(before: Date().addingTimeInterval(-Self.keepPast))
         guard let data = try? JSONEncoder().encode(store) else { return }
         try? FileManager.default.createDirectory(atPath: directory, withIntermediateDirectories: true)
         try? data.write(to: URL(fileURLWithPath: path), options: .atomic)
+    }
+
+    /// Grab data per profile not merged yet (`mergeGrab` / `flushGrab`).
+    private var grabPending: [String: EPGStore] = [:]
+
+    /// Queue only: data a guide grab collected for `profile`. Kept in memory when that is the
+    /// guide shown (it may have changed since the grab started), else held for `flushGrab`.
+    func mergeGrab(_ updates: EPGStore, profile: String?) {
+        guard !updates.isEmpty else { return }
+        if let profile, profile != _profile {
+            grabPending[profile, default: EPGStore()].merge(updates)
+        } else {
+            merge(updates)
+        }
+    }
+
+    /// Queue only: write what the grab collected for other profiles into their guide files (as
+    /// the Apple apps do), then save the current one.
+    func flushGrab() {
+        let pending = grabPending
+        grabPending = [:]
+        for (profile, updates) in pending {
+            if profile == _profile { merge(updates); continue }
+            guard let path = path(profile) else { continue }
+            var store = updates
+            if let data = try? Data(contentsOf: URL(fileURLWithPath: path)),
+               var saved = try? JSONDecoder().decode(EPGStore.self, from: data) {
+                // An unreadable or stale file is replaced.
+                saved.merge(updates)
+                store = saved
+            }
+            write(store, to: path)
+        }
+        saveNow()
     }
 
     func clear() {

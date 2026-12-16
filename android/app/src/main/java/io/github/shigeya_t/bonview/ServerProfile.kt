@@ -31,7 +31,9 @@ data class ServerProfile(
   val displayName: String get() = name.ifBlank { "$address:$port" }
 
   /** What the native session expects (Session.swift `ServerDescription`). */
-  fun toNativeJson(): ByteArray {
+  fun toNativeJson(): ByteArray = toNative().toString().toByteArray(Charsets.UTF_8)
+
+  fun toNative(): JSONObject {
     val o = JSONObject()
     when (kind) {
       Kind.PROXY -> {
@@ -58,7 +60,7 @@ data class ServerProfile(
         })
       }
     }
-    return o.toString().toByteArray(Charsets.UTF_8)
+    return o
   }
 
   fun toJson(): JSONObject = JSONObject().apply {

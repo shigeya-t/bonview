@@ -102,55 +102,107 @@ extension Session {
 
     // MARK: - Programme guide grab
 
-    func startEPGGrab() {
-        let channels = epgChannels()
-        let (connected, id) = lock.withLock { () -> (ServerDescription?, Int) in
-            guard grabber == nil, scanner == nil, driver != nil else { return (nil, 0) }
-            grabCount += 1
-            return (self.server, grabCount)
+    /// What the app sends to start a grab (`NativeCore.startEpgGrab`).
+    struct GrabRequest: Decodable {
+        /// Another server profile: a BonDriver that may receive bands the current one does not.
+        struct Other: Decodable {
+            var name: String
+            var server: ServerDescription
+            var scan: [ScannedChannel]
+            var order: [String]
+            var hidden: [String]
+            /// Its last full grab is old enough (always, for a grab the user started).
+            var due: Bool
         }
-        guard var background = connected else { return }
-        guard !channels.isEmpty else {
+        /// Automatic: say nothing when there is nothing to do.
+        var auto = false
+        var currentDue = true
+        /// Same server first, as in the Apple apps.
+        var others: [Other] = []
+
+        init() {}
+
+        private enum CodingKeys: String, CodingKey { case auto, currentDue, others }
+
+        init(from decoder: Decoder) throws {
+            let c = try decoder.container(keyedBy: CodingKeys.self)
+            auto = try c.decodeIfPresent(Bool.self, forKey: .auto) ?? false
+            currentDue = try c.decodeIfPresent(Bool.self, forKey: .currentDue) ?? true
+            others = try c.decodeIfPresent([Other].self, forKey: .others) ?? []
+        }
+    }
+
+    /// One BonDriver a grab walks.
+    struct GrabJob {
+        var name: String
+        var server: ServerDescription
+        var channels: [ScannedChannel]
+        var isCurrent: Bool
+    }
+
+    /// The current BonDriver's channels, then other profiles' BonDrivers for the bands the
+    /// current one does not receive (`EPGGrabPlan.otherBands`, as `AppModel.epgGrabJobs`).
+    private func grabJobs(_ req: GrabRequest, current server: ServerDescription) -> [GrabJob] {
+        let current = epgChannels()
+        var jobs: [GrabJob] = []
+        if req.currentDue, !current.isEmpty {
+            jobs.append(GrabJob(name: "", server: server, channels: current, isCurrent: true))
+        }
+        let candidates = req.others.indices.map { i -> (id: Int, channels: [ScannedChannel]) in
+            let o = req.others[i], hidden = Set(o.hidden)
+            return (i, ChannelEntry.channels(of: ChannelEntry.entries(of: o.scan, order: o.order).filter { !hidden.contains($0.id) }))
+        }
+        for (i, channels) in EPGGrabPlan.otherBands(current: current, candidates: candidates) where req.others[i].due {
+            let o = req.others[i]
+            guard o.server.id != nil, o.server.id != server.id else { continue }
+            jobs.append(GrabJob(name: o.name, server: o.server, channels: channels, isCurrent: false))
+        }
+        return jobs
+    }
+
+    func startEPGGrab(_ json: [UInt8]) {
+        let req = (try? JSONDecoder().decode(GrabRequest.self, from: Data(json))) ?? GrabRequest()
+        guard let server = lock.withLock({ grabRun == nil && scanner == nil && driver != nil ? self.server : nil }) else { return }
+        let jobs = grabJobs(req, current: server)
+        if jobs.isEmpty && req.auto { return }
+        let run = GrabRun()
+        guard let id = lock.withLock({ () -> Int? in
+            guard grabRun == nil, scanner == nil, driver != nil else { return nil }
+            grabCount += 1
+            if !jobs.isEmpty { grabRun = run }
+            return grabCount
+        }) else { return }
+        guard !jobs.isEmpty else {
             update { $0.grab = .init(id: id, running: false, error: "チャンネルスキャンを行ってください") }
             return
         }
-        // Never take the tuner from a viewer.
-        background.proxy?.channelLock = 0
-        let server = background
-        let grabber = EPGGrabber()
-        lock.withLock { self.grabber = grabber }
-        update { $0.grab = .init(id: id, total: channels.count, current: "接続中…") }
+        update { $0.grab = .init(id: id, total: jobs.reduce(0) { $0 + $1.channels.count }, current: "接続中…") }
         Self.grabQueue.async { [weak self] in
-            var failure: String?
-            var locked = 0
-            let lost = Lock()
-            var lostError: String?
-            do {
-                let d = try server.makeDriver()
-                defer { d.release() }
-                d.tsHandler = { grabber.feed($0) }
-                d.errorHandler = { e in
-                    lost.withLock { lostError = lostError ?? e.description }
-                    grabber.cancel()
+            var offset = 0
+            var done: [String] = []
+            var error: String?, warning: String?
+            var cancelled = false
+            for job in jobs {
+                guard !run.isCancelled else { cancelled = true; break }
+                let base = offset
+                let r = Self.runGrab(job, run: run) { ev in self?.handleGrabEvent(ev, id: id, offset: base, profile: job.server.id) }
+                offset += job.channels.count
+                cancelled = cancelled || r.cancelled
+                if r.failure == nil && !r.cancelled && !r.allLocked {
+                    if let p = job.server.id { done.append(p) }
+                } else if job.isCurrent {
+                    error = r.failure ?? (r.allLocked ? Self.allLockedMessage : nil)
+                } else if !r.cancelled {
+                    warning = "\(job.name): \(r.failure ?? Self.allLockedMessage)"
                 }
-                try d.openTuner()
-                try grabber.grab(d, channels: channels) { ev in
-                    if case .locked = ev { locked += 1 }
-                    self?.handleGrabEvent(ev, id: id)
-                }
-            } catch {
-                failure = "\(error)"
             }
-            failure = failure ?? lost.withLock { lostError }
-            let cancelled = grabber.isCancelled && failure == nil
-            let allLocked = locked > 0 && locked == channels.count
             guard let self else { return }
             self.guide.queue.async {
                 // Updates handed out before the end are merged first (same queue).
-                self.guide.save()
+                self.guide.flushGrab()
             }
             self.lock.withLock {
-                if self.grabber === grabber { self.grabber = nil; self.grabbingTSID = nil }
+                if self.grabRun === run { self.grabRun = nil; self.grabbingTSID = nil }
             }
             self.update { s in
                 guard var g = s.grab, g.id == id else { return }
@@ -158,26 +210,61 @@ extension Session {
                 g.index = g.total
                 g.current = ""
                 g.cancelled = g.cancelled || cancelled
-                if g.error == nil {
-                    g.error = failure ?? (allLocked ? "空きチューナーがないため、チャンネルを切り替えられませんでした" : nil)
-                }
+                g.error = g.error ?? error
+                g.warning = warning
+                g.done = done
                 g.succeeded = g.error == nil && !g.cancelled
                 s.grab = g
             }
         }
     }
 
-    private func handleGrabEvent(_ ev: EPGGrabber.Event, id: Int) {
+    private static let allLockedMessage = "空きチューナーがないため、チャンネルを切り替えられませんでした"
+
+    /// Blocking: one BonDriver's grab on its own connection, with the lowest channel-lock
+    /// priority so it never takes the tuner from a viewer.
+    private static func runGrab(_ job: GrabJob, run: GrabRun, onEvent: (EPGGrabber.Event) -> Void)
+        -> (failure: String?, cancelled: Bool, allLocked: Bool) {
+        var server = job.server
+        server.proxy?.channelLock = 0
+        let grabber = EPGGrabber()
+        guard run.begin(grabber) else { return (nil, true, false) }
+        var failure: String?
+        var locked = 0
+        let lost = Lock()
+        var lostError: String?
+        do {
+            let d = try server.makeDriver()
+            defer { d.release() }
+            d.tsHandler = { grabber.feed($0) }
+            d.errorHandler = { e in
+                lost.withLock { lostError = lostError ?? e.description }
+                grabber.cancel()
+            }
+            try d.openTuner()
+            try grabber.grab(d, channels: job.channels) { ev in
+                if case .locked = ev { locked += 1 }
+                onEvent(ev)
+            }
+        } catch {
+            failure = "\(error)"
+        }
+        // A lost connection stops the grab like a cancel, but is reported as an error.
+        failure = failure ?? lost.withLock { lostError }
+        return (failure, grabber.isCancelled && failure == nil, locked > 0 && locked == job.channels.count)
+    }
+
+    private func handleGrabEvent(_ ev: EPGGrabber.Event, id: Int, offset: Int, profile: String?) {
         switch ev {
         case .updates(let u):
-            guide.queue.async { [guide] in guide.merge(u) }
+            guide.queue.async { [guide] in guide.mergeGrab(u, profile: profile) }
         case .logos(let l):
             if logos.merge(l) { update { $0.logoVersion += 1 } }
         case .started(let ch, let i, _):
             lock.withLock { grabbingTSID = ch.transportStreamID }
             update { s in
                 guard s.grab?.id == id else { return }
-                s.grab?.index = i
+                s.grab?.index = offset + i
                 s.grab?.current = ch.services.first?.displayName ?? ch.channelName
             }
         case .skipped, .locked, .finished:
@@ -186,12 +273,12 @@ extension Session {
     }
 
     func cancelEPGGrab() {
-        let g = lock.withLock { () -> EPGGrabber? in
-            defer { grabber = nil; grabbingTSID = nil }
-            return grabber
+        let run = lock.withLock { () -> GrabRun? in
+            defer { grabRun = nil; grabbingTSID = nil }
+            return grabRun
         }
-        guard let g else { return }
-        g.cancel()
+        guard let run else { return }
+        run.cancel()
         update { s in
             s.grab?.running = false
             s.grab?.cancelled = true
@@ -241,5 +328,29 @@ extension Session {
         update { $0.current = nil }
         tune(space: cur.space, channel: cur.index, service: service)
     }
+}
+/// A guide grab walking one BonDriver after another; a cancel stops the one running and the rest.
+final class GrabRun: @unchecked Sendable {
+    private let lock = Lock()
+    private var cancelled = false
+    private var grabber: EPGGrabber?
+
+    /// False once cancelled.
+    func begin(_ g: EPGGrabber) -> Bool {
+        lock.withLock {
+            guard !cancelled else { return false }
+            grabber = g
+            return true
+        }
+    }
+
+    func cancel() {
+        lock.withLock { () -> EPGGrabber? in
+            cancelled = true
+            return grabber
+        }?.cancel()
+    }
+
+    var isCancelled: Bool { lock.withLock { cancelled } }
 }
 #endif

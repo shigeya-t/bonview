@@ -19,13 +19,17 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.AccessTime
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.ChevronLeft
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material3.Button
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -52,6 +56,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
@@ -63,13 +68,13 @@ import io.github.shigeya_t.bonview.Genre
 import io.github.shigeya_t.bonview.GuideEvent
 import io.github.shigeya_t.bonview.PlayerModel
 import io.github.shigeya_t.bonview.SessionState.Connection
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
 import java.time.Instant
 import java.time.ZoneId
 import java.time.ZonedDateTime
 import java.time.format.DateTimeFormatter
 import java.util.Locale
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 private val jst: ZoneId = ZoneId.of("Asia/Tokyo")
 private val columnWidth = 140.dp
@@ -136,7 +141,23 @@ fun GuideScreen(model: PlayerModel, onBack: () -> Unit, onWatch: () -> Unit) {
         title = {
           Row(verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = { dayOffset-- }, enabled = dayOffset > 0) { Icon(Icons.Filled.ChevronLeft, contentDescription = "前の日") }
-            Text(dayStart.format(dayFormat), style = MaterialTheme.typography.titleMedium)
+            // Tap the date to jump to any day of the guide.
+            var dayMenu by remember { mutableStateOf(false) }
+            Box {
+              Text(
+                dayStart.format(dayFormat), style = MaterialTheme.typography.titleMedium,
+                modifier = Modifier.clip(MaterialTheme.shapes.small).clickable { dayMenu = true }.padding(horizontal = 4.dp, vertical = 2.dp),
+              )
+              DropdownMenu(expanded = dayMenu, onDismissRequest = { dayMenu = false }) {
+                for (i in 0 until dayCount) {
+                  DropdownMenuItem(
+                    text = { Text(today.plusDays(i.toLong()).format(dayFormat) + if (i == 0) "（今日）" else "") },
+                    leadingIcon = { if (i == dayOffset) Icon(Icons.Filled.Check, contentDescription = "選択中") else Spacer(Modifier.size(24.dp)) },
+                    onClick = { dayOffset = i; dayMenu = false },
+                  )
+                }
+              }
+            }
             IconButton(onClick = { dayOffset++ }, enabled = dayOffset + 1 < dayCount) {
               Icon(Icons.Filled.ChevronRight, contentDescription = "次の日")
             }
@@ -296,11 +317,14 @@ private fun EventBlock(ev: GuideEvent, past: Boolean, onAir: Boolean, modifier: 
 @Composable
 private fun EventDetail(model: PlayerModel, entry: ChannelEntry, event: GuideEvent, connected: Boolean, onWatch: () -> Unit) {
   val full by produceState(initialValue = event, entry, event) { value = model.guideEvent(entry, event) ?: event }
+  // The text can be selected and copied, as in the Apple apps.
+  SelectionContainer {
   Column(
     Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp).padding(bottom = 24.dp),
     verticalArrangement = Arrangement.spacedBy(8.dp),
   ) {
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+      StationLogo(model, entry.channel.originalNetworkId, entry.service.id, height = 18.dp)
       Text(
         listOfNotNull(entry.numberText, entry.service.displayName).joinToString(" "),
         style = MaterialTheme.typography.labelLarge, modifier = Modifier.weight(1f),
@@ -331,6 +355,7 @@ private fun EventDetail(model: PlayerModel, entry: ChannelEntry, event: GuideEve
       }
     }
   }
+  }
 }
 
 /** Acquisition status and the grab / cancel button (guide screen and settings). */
@@ -355,7 +380,8 @@ fun GuideGrabStatus(model: PlayerModel, modifier: Modifier = Modifier) {
       }
       TextButton(onClick = model::cancelEpgGrab) { Text("中止") }
     } else {
-      val text = grab?.error
+      val problem = grab?.error ?: grab?.warning
+      val text = problem
         ?: if (lastGrab > 0) {
           val t = Instant.ofEpochMilli(lastGrab).atZone(jst)
           "最終取得: ${t.format(dayFormat)} ${t.format(timeFormat)}"
@@ -364,7 +390,7 @@ fun GuideGrabStatus(model: PlayerModel, modifier: Modifier = Modifier) {
         }
       Text(
         text, style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis,
-        color = if (grab?.error != null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+        color = if (problem != null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
         modifier = Modifier.weight(1f),
       )
       TextButton(

@@ -77,7 +77,9 @@ static void j_set_channels(JNIEnv *env, jclass cls, jlong s, jbyteArray json) {
     WITH_BYTES(json, bv_session_set_channels(s, (const char *)bytes, (size_t)n));
 }
 
-static void j_start_epg_grab(JNIEnv *env, jclass cls, jlong s) { bv_session_start_epg_grab(s); }
+static void j_start_epg_grab(JNIEnv *env, jclass cls, jlong s, jbyteArray json) {
+    WITH_BYTES(json, bv_session_start_epg_grab(s, (const char *)bytes, (size_t)n));
+}
 static void j_cancel_epg_grab(JNIEnv *env, jclass cls, jlong s) { bv_session_cancel_epg_grab(s); }
 static void j_clear_epg(JNIEnv *env, jclass cls, jlong s) { bv_session_clear_epg(s); }
 
@@ -122,7 +124,7 @@ static const JNINativeMethod methods[] = {
     {"startScan", "(J[I)V", (void *)j_start_scan},
     {"cancelScan", "(J)V", (void *)j_cancel_scan},
     {"setChannels", "(J[B)V", (void *)j_set_channels},
-    {"startEpgGrab", "(J)V", (void *)j_start_epg_grab},
+    {"startEpgGrab", "(J[B)V", (void *)j_start_epg_grab},
     {"cancelEpgGrab", "(J)V", (void *)j_cancel_epg_grab},
     {"clearEpg", "(J)V", (void *)j_clear_epg},
     {"epgQuery", "(J[B)[B", (void *)j_epg_query},

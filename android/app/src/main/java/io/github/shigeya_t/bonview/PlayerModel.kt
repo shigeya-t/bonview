@@ -116,6 +116,8 @@ class PlayerModel(application: Application) : AndroidViewModel(application) {
   private var lastAutoCheck = 0L
   /** The user stopped a grab: no automatic one until the next connection. */
   private var grabCancelled = false
+  /** Another profile's BonDriver failed: automatic grabs leave the others alone until the next connection. */
+  private var otherGrabFailed = false
 
   val controls = MediaControls(application, this)
 
@@ -153,6 +155,7 @@ class PlayerModel(application: Application) : AndroidViewModel(application) {
       tuneToLastChannel(new)
       lastAutoCheck = 0
       grabCancelled = false
+      otherGrabFailed = false
       checkAutoGrab()
     }
     // Remember where we are.
@@ -170,10 +173,12 @@ class PlayerModel(application: Application) : AndroidViewModel(application) {
     new.grab?.let { grab ->
       if (!grab.running && grab.id != handledGrab) {
         handledGrab = grab.id
-        if (grab.succeeded) {
-          val now = System.currentTimeMillis()
-          settings.setEpgLastGrab(profile.id, now)
-          _epgLastGrab.value = now
+        if (grab.warning != null) otherGrabFailed = true
+        val now = System.currentTimeMillis()
+        for (id in grab.done) {
+          if (_profiles.value.none { it.id == id }) continue
+          settings.setEpgLastGrab(id, now)
+          if (id == profile.id) _epgLastGrab.value = now
         }
       }
     }
@@ -547,7 +552,39 @@ class PlayerModel(application: Application) : AndroidViewModel(application) {
 
   // MARK: - Programme guide
 
-  fun startEpgGrab() = NativeCore.startEpgGrab(session)
+  fun startEpgGrab() = startEpgGrab(auto = false)
+
+  /**
+   * Grab the current BonDriver's guide, then other profiles' for the bands it does not receive
+   * (their guides go to their own files, as in the Apple apps). Automatic grabs visit only the
+   * BonDrivers whose last full grab is older than [autoGrabInterval].
+   */
+  private fun startEpgGrab(auto: Boolean) {
+    val current = currentProfile ?: return
+    val now = System.currentTimeMillis()
+    fun due(id: String) = !auto || now - settings.epgLastGrab(id) > autoGrabInterval && (id == current.id || !otherGrabFailed)
+    // Other BonDrivers of the same server first.
+    val others = _profiles.value.filter { it.id != current.id }.sortedBy { it.address.trim() != current.address.trim() }
+      .mapNotNull { p ->
+        val scan = settings.scan(p.id)
+        if (scan.isEmpty()) return@mapNotNull null
+        JSONObject().apply {
+          put("name", p.displayName)
+          put("server", p.toNative())
+          put("scan", JSONArray(scan.map { it.json }))
+          put("order", JSONArray(settings.channelOrder(p.id)))
+          put("hidden", JSONArray(settings.hiddenChannels(p.id).toList()))
+          put("due", due(p.id))
+        }
+      }
+    val currentDue = due(current.id)
+    if (auto && !currentDue && others.none { it.getBoolean("due") }) return
+    val o = JSONObject()
+    o.put("auto", auto)
+    o.put("currentDue", currentDue)
+    o.put("others", JSONArray(others))
+    NativeCore.startEpgGrab(session, o.toString().toByteArray(Charsets.UTF_8))
+  }
 
   fun cancelEpgGrab() {
     grabCancelled = true
@@ -570,7 +607,8 @@ class PlayerModel(application: Application) : AndroidViewModel(application) {
   }
 
   /**
-   * Automatic grabs while connected: when the last complete one is older than [autoGrabInterval];
+   * Automatic grabs while connected, checked once a minute: when the last complete one of the
+   * current BonDriver, or of another profile's for a band it does not receive, is older than [autoGrabInterval];
    * not again after an error or a cancel (until the next connection).
    */
   private fun checkAutoGrab() {
@@ -581,7 +619,7 @@ class PlayerModel(application: Application) : AndroidViewModel(application) {
     if (s.grab?.error != null || grabCancelled) return
     if (now - lastAutoCheck < 60_000) return
     lastAutoCheck = now
-    if (now - _epgLastGrab.value > autoGrabInterval) startEpgGrab()
+    startEpgGrab(auto = true)
   }
 
   /** Events of each entry overlapping `from`…`to` (Unix seconds), off the main thread. */

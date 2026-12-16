@@ -151,8 +151,9 @@ public func bv_session_set_channels(_ handle: Int64, _ json: UnsafePointer<CChar
 }
 
 @_cdecl("bv_session_start_epg_grab")
-public func bv_session_start_epg_grab(_ handle: Int64) {
-    session(handle)?.startEPGGrab()
+public func bv_session_start_epg_grab(_ handle: Int64, _ json: UnsafePointer<CChar>?, _ length: Int) {
+    guard let json = bytes(json, length) else { return }
+    session(handle)?.startEPGGrab(json)
 }
 
 @_cdecl("bv_session_cancel_epg_grab")
