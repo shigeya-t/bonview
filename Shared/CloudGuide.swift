@@ -94,7 +94,8 @@ enum CloudGuide {
                 exported[f.name] = date
                 log.info("exported \(f.name, privacy: .public) (\(data.count) bytes)")
             } catch {
-                log.error("export of \(f.name, privacy: .public) failed: \(error.localizedDescription, privacy: .public)")
+                // The error text may hold a path in the user's home folder.
+                log.error("export of \(f.name, privacy: .public) failed: \(error.localizedDescription, privacy: .private)")
             }
         }
         // Servers removed on this device: their copies go too.
@@ -124,7 +125,7 @@ enum CloudGuide {
             }
             defaults.set(grabs, forKey: exportedLastGrabKey)
         } catch {
-            log.error("export of \(lastGrabName, privacy: .public) failed: \(error.localizedDescription, privacy: .public)")
+            log.error("export of \(lastGrabName, privacy: .public) failed: \(error.localizedDescription, privacy: .private)")
         }
     }
 
