@@ -107,6 +107,10 @@ void bvgl_destroy(BVRenderer *r) {
     free(r);
 }
 
+void bvgl_forget(BVRenderer *r) {
+    free(r);
+}
+
 static void uploadPlane(GLuint tex, const uint8_t *data, int stride, int w, int h, int sizeChanged) {
     glBindTexture(GL_TEXTURE_2D, tex);
     glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
@@ -123,8 +127,10 @@ void bvgl_upload(BVRenderer *r, const uint8_t *y, int yStride, const uint8_t *u,
                  const uint8_t *v, int vStride, int width, int height, int displayWidth,
                  int matrix, bool fullRange) {
     if (!r || !y || !u || !v || width <= 0 || height <= 0) return;
-    int sizeChanged = !r->hasPicture || width != r->width || height != r->height;
     int cw = (width + 1) / 2, ch = (height + 1) / 2;
+    // GL reads `stride` bytes per row: a shorter one would read past the plane.
+    if (yStride < width || uStride < cw || vStride < cw) return;
+    int sizeChanged = !r->hasPicture || width != r->width || height != r->height;
     uploadPlane(r->tex[0], y, yStride, width, height, sizeChanged);
     uploadPlane(r->tex[1], u, uStride, cw, ch, sizeChanged);
     uploadPlane(r->tex[2], v, vStride, cw, ch, sizeChanged);

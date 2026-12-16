@@ -68,8 +68,13 @@ enum {
 };
 
 BVRenderer *bvgl_create(void);
+/// Deletes the renderer's GL objects (its context must be current) and frees it.
 void bvgl_destroy(BVRenderer *r);
-/// Uploads an I420 picture. `display_width` × `height` is its shape on screen.
+/// Frees the renderer without GL calls: its context is gone (or not current on this thread), and
+/// its objects with it.
+void bvgl_forget(BVRenderer *r);
+/// Uploads an I420 picture. `display_width` × `height` is its shape on screen. Ignored when a
+/// stride is shorter than its plane's rows.
 void bvgl_upload(BVRenderer *r, const uint8_t *y, int y_stride, const uint8_t *u, int u_stride,
                  const uint8_t *v, int v_stride, int width, int height, int display_width,
                  int matrix, bool full_range);

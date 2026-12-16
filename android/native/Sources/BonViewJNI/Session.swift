@@ -441,7 +441,8 @@ final class Session: @unchecked Sendable {
     private var uploaded = -1
 
     func glReset() {
-        // The old context is gone with its objects: forget them without deleting.
+        // The old context is gone with its objects: free the renderer without deleting them.
+        bvgl_forget(renderer)
         renderer = nil
         uploaded = -1
     }
@@ -474,6 +475,8 @@ final class Session: @unchecked Sendable {
     var snapshot: SessionState { lock.withLock { state } }
 
     deinit {
+        // Not on the GL thread (no context): the renderer's GL objects go with the surface's context.
+        bvgl_forget(renderer)
         timer?.cancel()
         lock.withLock { generation += 1 }
         if let d = driver { d.release() }
