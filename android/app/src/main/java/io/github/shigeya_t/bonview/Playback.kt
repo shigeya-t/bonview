@@ -1,5 +1,6 @@
 package io.github.shigeya_t.bonview
 
+import android.annotation.SuppressLint
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -85,6 +86,9 @@ class MediaControls(private val context: Context, private val model: PlayerModel
   }
 
   /** Called with every new state: metadata, playback state, audio focus, the notification. */
+  // The notification belongs to a media session (MediaStyle with the session token): exempt from
+  // POST_NOTIFICATIONS, like the foreground service's own (see AndroidManifest.xml).
+  @SuppressLint("NotificationPermission")
   fun update(s: SessionState) {
     val nowPlaying = s.connection == Connection.CONNECTING || s.connection == Connection.CONNECTED
     if (nowPlaying) acquireFocus() else releaseFocus()

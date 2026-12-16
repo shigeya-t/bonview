@@ -1,9 +1,9 @@
 package io.github.shigeya_t.bonview.ui
 
-import android.app.Activity
 import android.content.res.Configuration
 import android.graphics.Rect
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.LocalActivity
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
@@ -84,7 +84,6 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalConfiguration
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.font.FontWeight
@@ -446,7 +445,7 @@ private fun PictureGestures(
 /** Full screen shows the picture alone, without system bars. */
 @Composable
 private fun FullScreen(on: Boolean) {
-  val activity = LocalContext.current as? Activity ?: return
+  val activity = LocalActivity.current ?: return
   DisposableEffect(on) {
     val controller = WindowCompat.getInsetsController(activity.window, activity.window.decorView)
     if (on) {
