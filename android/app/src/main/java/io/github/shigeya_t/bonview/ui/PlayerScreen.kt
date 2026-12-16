@@ -9,6 +9,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -28,6 +29,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
@@ -555,7 +557,23 @@ private fun ChannelList(state: SessionState, model: PlayerModel, onScan: () -> U
   val hidden by model.hidden.collectAsState()
   val onAir by model.onAir.collectAsState()
   val visible = entries.filter { it.id !in hidden }
-  LazyColumn(modifier.fillMaxWidth()) {
+  // Each time the list appears (it leaves the composition while another tab is shown), bring the channel being
+  // watched to the middle — once, and not after the user has scrolled it themself.
+  val listState = rememberLazyListState()
+  var positioned by remember { mutableStateOf(false) }
+  val selectedIndex = selectedChannelIndex(state, visible)
+  LaunchedEffect(selectedIndex) {
+    if (positioned || selectedIndex == null) return@LaunchedEffect
+    positioned = true
+    if (listState.firstVisibleItemIndex != 0 || listState.firstVisibleItemScrollOffset != 0) return@LaunchedEffect
+    listState.scrollToItem(selectedIndex)
+    val layout = listState.layoutInfo
+    val item = layout.visibleItemsInfo.firstOrNull { it.index == selectedIndex } ?: return@LaunchedEffect
+    // scrollToItem stops short near the end of the list, so centre the row from where it actually is.
+    val viewport = layout.viewportEndOffset - layout.viewportStartOffset
+    listState.scrollBy((item.offset - layout.viewportStartOffset - (viewport - item.size) / 2).toFloat())
+  }
+  LazyColumn(modifier.fillMaxWidth(), state = listState) {
     if (visible.isNotEmpty()) {
       var lastSpace: String? = null
       for (e in visible) {
@@ -601,6 +619,36 @@ private fun ChannelList(state: SessionState, model: PlayerModel, onScan: () -> U
       }
     }
   }
+}
+
+/** The position of the channel being watched among [ChannelList]'s items (space headers included), or null. */
+private fun selectedChannelIndex(state: SessionState, visible: List<ChannelEntry>): Int? {
+  val current = state.current ?: return null
+  var index = 0
+  if (visible.isNotEmpty()) {
+    var lastSpace: String? = null
+    for (e in visible) {
+      if (e.channel.spaceName != lastSpace) {
+        lastSpace = e.channel.spaceName
+        index++
+      }
+      if (e.channel.space == current.space && e.channel.channel == current.index && e.service.id == state.selectedService) {
+        return index
+      }
+      index++
+    }
+    return null
+  }
+  if (state.connection == Connection.CONNECTED) index++
+  for (space in state.spaces) {
+    if (space.channels.isEmpty()) continue
+    index++
+    for (ch in space.channels) {
+      if (ch.space == current.space && ch.index == current.index) return index
+      index++
+    }
+  }
+  return null
 }
 
 @Composable
