@@ -1,9 +1,9 @@
 package io.github.shigeya_t.bonview.ui
 
-import android.app.Activity
 import android.content.Context
 import android.net.Uri
 import android.provider.OpenableColumns
+import androidx.activity.compose.LocalActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
@@ -74,7 +74,7 @@ fun SettingsScreen(
   onEditChannels: () -> Unit,
   onLicenses: () -> Unit,
 ) {
-  val activity = LocalContext.current as? Activity
+  val activity = LocalActivity.current
   val profiles by model.profiles.collectAsState()
   val scanned by model.scanned.collectAsState()
   val autoGrab by model.epgAutoGrab.collectAsState()

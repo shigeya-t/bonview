@@ -17,5 +17,8 @@ import kotlinx.coroutines.flow.map
 @Composable
 fun <T> PlayerModel.stateOf(select: (SessionState) -> T): State<T> {
   val flow = remember(this) { state.map(select).distinctUntilChanged() }
-  return flow.collectAsState(initial = select(state.value))
+  // The current value only for the first composition (collectAsState ignores it afterwards), read
+  // once rather than on every recomposition.
+  val initial = remember(this) { select(state.value) }
+  return flow.collectAsState(initial = initial)
 }

@@ -1,8 +1,8 @@
 package io.github.shigeya_t.bonview.ui
 
-import android.app.Activity
 import android.graphics.Rect
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.LocalActivity
 import androidx.compose.foundation.background
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
@@ -22,7 +22,6 @@ import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalContext
 import io.github.shigeya_t.bonview.Ads
 import io.github.shigeya_t.bonview.BannerAd
 import io.github.shigeya_t.bonview.PlayerModel
@@ -56,7 +55,7 @@ fun App(
     val saved = rememberSaveableStateHolder()
     // Full screen chosen with the button or a swipe up. Kept, with landscape locked, while the
     // guide or settings opened from it is shown (the iOS app shows them as sheets over it).
-    val activity = LocalContext.current as? Activity
+    val activity = LocalActivity.current
     val orientation = remember(activity) { activity?.let { OrientationLock(it) } }
     var lockedFullScreen by rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(orientation, lockedFullScreen) { if (lockedFullScreen) orientation?.lockLandscape() }
