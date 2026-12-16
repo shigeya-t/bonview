@@ -6,6 +6,8 @@ import android.graphics.Rect
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -13,21 +15,20 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.safeDrawing
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.windowInsetsPadding
-import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.gestures.detectDragGestures
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.VolumeOff
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
@@ -38,8 +39,11 @@ import androidx.compose.material.icons.filled.DateRange
 import androidx.compose.material.icons.filled.Dns
 import androidx.compose.material.icons.filled.Fullscreen
 import androidx.compose.material.icons.filled.FullscreenExit
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.LinkOff
 import androidx.compose.material.icons.filled.PictureInPictureAlt
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Stop
@@ -57,6 +61,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -71,9 +76,11 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
@@ -108,6 +115,9 @@ fun PlayerScreen(
   onScan: () -> Unit,
   onPictureInPicture: (() -> Unit)?,
   onVideoBounds: (Rect) -> Unit,
+  orientation: OrientationLock?,
+  lockedFullScreen: Boolean,
+  onLockedFullScreen: (Boolean) -> Unit,
   banner: @Composable () -> Unit,
 ) {
   val state by model.state.collectAsState()
@@ -120,31 +130,33 @@ fun PlayerScreen(
   // Here, not in the portrait layout, so it survives a turn to landscape and back.
   var panelTab by rememberSaveable { mutableIntStateOf(0) }
   val playing = state.connection == Connection.CONNECTING || state.connection == Connection.CONNECTED
-  val landscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
-  FullScreen(landscape)
+  val configuration = LocalConfiguration.current
+  val landscape = configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
+  // Tablets (and unfolded foldables) keep the panel beside the picture in landscape, as on an
+  // iPad; phones turned sideways show the picture alone.
+  val tablet = configuration.smallestScreenWidthDp >= 600
   // Full screen from the button or a swipe up keeps landscape with the phone held upright (as on iOS).
-  val activity = LocalContext.current as? Activity
-  val orientation = remember(activity) { activity?.let { OrientationLock(it) } }
-  var lockedFullScreen by rememberSaveable { mutableStateOf(false) }
-  LaunchedEffect(orientation, lockedFullScreen) { if (lockedFullScreen) orientation?.lockLandscape() }
-  DisposableEffect(orientation) { onDispose { orientation?.release() } }
   val enterFullScreen: () -> Unit = {
-    lockedFullScreen = true
+    onLockedFullScreen(true)
     orientation?.lockLandscape()
   }
   // Also leaves the full screen of a phone turned sideways: back to portrait until held upright.
+  // A tablet just follows the sensor again (landscape keeps the side panel).
   val exitFullScreen: () -> Unit = {
-    lockedFullScreen = false
-    orientation?.returnToPortrait()
+    onLockedFullScreen(false)
+    if (tablet) orientation?.release() else orientation?.returnToPortrait()
   }
+  val full = landscape && (lockedFullScreen || !tablet)
+  FullScreen(full)
   val reportBounds = Modifier.onGloballyPositioned { c ->
     val b = c.boundsInWindow()
     onVideoBounds(Rect(b.left.toInt(), b.top.toInt(), b.right.toInt(), b.bottom.toInt()))
   }
 
-  if (landscape) {
+  if (full) {
     BackHandler(onBack = exitFullScreen)
-    // A tap shows the controls for a few seconds; they also show on entering and on a channel change.
+    // A tap shows the controls for a few seconds; they also show on entering, on a channel change
+    // and stay a while longer after each button.
     var controlsShownAt by remember { mutableIntStateOf(0) }
     var controlsVisible by remember { mutableStateOf(true) }
     LaunchedEffect(controlsShownAt, state.current, state.selectedService) {
@@ -152,6 +164,7 @@ fun PlayerScreen(
       delay(3000)
       controlsVisible = false
     }
+    val keepShowing: () -> Unit = { controlsShownAt++ }
     Box(Modifier.fillMaxSize().background(Color.Black).then(reportBounds)) {
       VideoSurface(model, Modifier.fillMaxSize())
       CaptionLayer(captions, showCaptions, captionStyle, state.videoWidth, state.videoHeight, Modifier.fillMaxSize())
@@ -162,36 +175,66 @@ fun PlayerScreen(
       )
       VideoOverlay(state, model, localNetwork, onRequestLocalNetwork, Modifier.align(Alignment.Center))
       if (controlsVisible) {
-        Row(
-          Modifier.fillMaxWidth().align(Alignment.TopCenter).background(Color.Black.copy(alpha = 0.5f))
-            .windowInsetsPadding(WindowInsets.safeDrawing).padding(start = 16.dp, end = 4.dp),
-          verticalAlignment = Alignment.CenterVertically,
-        ) {
-          Column(Modifier.weight(1f)) {
-            Text(
-              state.currentService?.name ?: state.current?.name ?: "BonView",
-              color = Color.White, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis,
-            )
-            state.present?.let { p ->
-              Text(
-                listOfNotNull(eventTimeText(p), p.title).joinToString(" "),
-                color = Color.White.copy(alpha = 0.8f), style = MaterialTheme.typography.bodySmall,
-                maxLines = 1, overflow = TextOverflow.Ellipsis,
-              )
-            }
-          }
-          if (playing) {
-            IconButton(onClick = { model.stopPlayback(byUser = true) }) {
-              Icon(Icons.Filled.Stop, contentDescription = "停止", tint = Color.White)
-            }
-          }
-          IconButton(onClick = exitFullScreen) {
-            Icon(Icons.Filled.FullscreenExit, contentDescription = "全画面を終了", tint = Color.White)
-          }
-        }
+        FullScreenInfo(state, exitFullScreen, Modifier.align(Alignment.TopCenter))
+        FullScreenControls(
+          state, model, playing, muted, showCaptions, onPictureInPicture, onGuide, onSettings, keepShowing,
+          Modifier.align(Alignment.BottomCenter).windowInsetsPadding(WindowInsets.safeDrawing).padding(bottom = 16.dp),
+        )
       }
     }
     return
+  }
+
+  // The picture with captions, messages and gestures; the stop and full-screen buttons show for a
+  // few seconds after a tap.
+  var buttonShownAt by remember { mutableIntStateOf(0) }
+  var buttonVisible by remember { mutableStateOf(false) }
+  LaunchedEffect(buttonShownAt) {
+    if (buttonShownAt == 0) return@LaunchedEffect
+    buttonVisible = true
+    delay(3000)
+    buttonVisible = false
+  }
+  val picture: @Composable (Modifier) -> Unit = { modifier ->
+    Box(modifier.background(Color.Black).then(reportBounds)) {
+      VideoSurface(model, Modifier.fillMaxSize())
+      CaptionLayer(captions, showCaptions, captionStyle, state.videoWidth, state.videoHeight, Modifier.fillMaxSize())
+      PictureGestures(
+        onSwipeUp = enterFullScreen, onSwipeDown = {}, onChannelStep = model::stepChannel,
+        onTap = { if (buttonVisible) buttonVisible = false else buttonShownAt++ },
+        modifier = Modifier.fillMaxSize(),
+      )
+      VideoOverlay(state, model, localNetwork, onRequestLocalNetwork, Modifier.align(Alignment.Center))
+      // Live TV can't pause: stop releases the stream and the tuner; the overlay's 再生 connects again.
+      if (buttonVisible && playing) {
+        IconButton(
+          onClick = { model.stopPlayback(byUser = true) },
+          modifier = Modifier.align(Alignment.BottomStart).padding(4.dp).size(40.dp)
+            .background(Color.Black.copy(alpha = 0.4f), CircleShape),
+        ) {
+          Icon(Icons.Filled.Stop, contentDescription = "停止", tint = Color.White)
+        }
+      }
+      if (buttonVisible && profiles.isNotEmpty()) {
+        IconButton(
+          onClick = enterFullScreen,
+          modifier = Modifier.align(Alignment.BottomEnd).padding(4.dp).size(40.dp)
+            .background(Color.Black.copy(alpha = 0.4f), CircleShape),
+        ) {
+          Icon(Icons.Filled.Fullscreen, contentDescription = "全画面", tint = Color.White)
+        }
+      }
+    }
+  }
+  val noServer: @Composable () -> Unit = {
+    Column(
+      Modifier.fillMaxWidth().padding(24.dp),
+      horizontalAlignment = Alignment.CenterHorizontally,
+      verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+      Text("サーバーが登録されていません。", textAlign = TextAlign.Center)
+      Button(onClick = onAddServer) { Text("サーバーを追加") }
+    }
   }
 
   Scaffold(
@@ -227,54 +270,37 @@ fun PlayerScreen(
       )
     },
   ) { padding ->
-    // The full-screen button shows for a few seconds after a tap on the picture.
-    var buttonShownAt by remember { mutableIntStateOf(0) }
-    var buttonVisible by remember { mutableStateOf(false) }
-    LaunchedEffect(buttonShownAt) {
-      if (buttonShownAt == 0) return@LaunchedEffect
-      buttonVisible = true
-      delay(3000)
-      buttonVisible = false
-    }
-    Column(Modifier.padding(padding).fillMaxSize()) {
-      Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).background(Color.Black).then(reportBounds)) {
-        VideoSurface(model, Modifier.fillMaxSize())
-        CaptionLayer(captions, showCaptions, captionStyle, state.videoWidth, state.videoHeight, Modifier.fillMaxSize())
-        PictureGestures(
-          onSwipeUp = enterFullScreen, onSwipeDown = {}, onChannelStep = model::stepChannel,
-          onTap = { if (buttonVisible) buttonVisible = false else buttonShownAt++ },
-          modifier = Modifier.fillMaxSize(),
-        )
-        VideoOverlay(state, model, localNetwork, onRequestLocalNetwork, Modifier.align(Alignment.Center))
-        // Live TV can't pause: stop releases the stream and the tuner; the overlay's 再生 connects again.
-        if (buttonVisible && playing) {
-          IconButton(
-            onClick = { model.stopPlayback(byUser = true) },
-            modifier = Modifier.align(Alignment.BottomStart).padding(4.dp).size(40.dp)
-              .background(Color.Black.copy(alpha = 0.4f), CircleShape),
-          ) {
-            Icon(Icons.Filled.Stop, contentDescription = "停止", tint = Color.White)
+    if (landscape) {
+      // Tablet landscape (iPad layout): picture and programme on the left, the panel at the side.
+      Row(Modifier.padding(padding).fillMaxSize()) {
+        Column(Modifier.weight(1f).fillMaxHeight()) {
+          Box(Modifier.weight(1f).fillMaxWidth().background(Color.Black), contentAlignment = Alignment.Center) {
+            picture(Modifier.aspectRatio(16f / 9f))
+          }
+          if (profiles.isNotEmpty()) {
+            ProgramInfo(state, model)
+            ServiceChips(state, model)
           }
         }
-        if (buttonVisible && profiles.isNotEmpty()) {
-          IconButton(
-            onClick = enterFullScreen,
-            modifier = Modifier.align(Alignment.BottomEnd).padding(4.dp).size(40.dp)
-              .background(Color.Black.copy(alpha = 0.4f), CircleShape),
-          ) {
-            Icon(Icons.Filled.Fullscreen, contentDescription = "全画面", tint = Color.White)
+        VerticalDivider()
+        val panelWidth = minOf(420.dp, configuration.screenWidthDp.dp * 0.4f)
+        Column(Modifier.width(panelWidth).fillMaxHeight()) {
+          if (profiles.isEmpty()) {
+            noServer()
+          } else {
+            ServerBar(state, model, onSettings)
+            PlayerPanel(state, model, panelTab, { panelTab = it }, Modifier.weight(1f)) { ChannelList(state, model, onScan, it) }
           }
+          // The ad: at the bottom of the panel, never over the picture.
+          banner()
         }
       }
+      return@Scaffold
+    }
+    Column(Modifier.padding(padding).fillMaxSize()) {
+      picture(Modifier.fillMaxWidth().aspectRatio(16f / 9f))
       if (profiles.isEmpty()) {
-        Column(
-          Modifier.fillMaxWidth().padding(24.dp),
-          horizontalAlignment = Alignment.CenterHorizontally,
-          verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-          Text("サーバーが登録されていません。", textAlign = TextAlign.Center)
-          Button(onClick = onAddServer) { Text("サーバーを追加") }
-        }
+        noServer()
         return@Column
       }
       ProgramInfo(state, model)
@@ -284,6 +310,92 @@ fun PlayerScreen(
       // The ad: at the bottom of the portrait layout only, never over the picture in full screen.
       banner()
     }
+  }
+}
+
+/** Channel, programme on air and the next one, at the top in full screen (iOS: FullScreenInfo). */
+@Composable
+private fun FullScreenInfo(state: SessionState, onExit: () -> Unit, modifier: Modifier) {
+  Row(
+    modifier.fillMaxWidth()
+      .background(Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.75f), Color.Black.copy(alpha = 0.4f), Color.Transparent)))
+      .windowInsetsPadding(WindowInsets.safeDrawing).padding(start = 16.dp, end = 4.dp, bottom = 16.dp),
+    verticalAlignment = Alignment.Top,
+  ) {
+    Column(Modifier.weight(1f).padding(top = 8.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+      Text(
+        state.currentService?.name ?: state.current?.name ?: "BonView",
+        color = Color.White, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis,
+      )
+      state.present?.let { p ->
+        Text(
+          p.title, color = Color.White, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold,
+          maxLines = 2, overflow = TextOverflow.Ellipsis,
+        )
+        eventTimeText(p)?.let { Text(it, color = Color.White.copy(alpha = 0.85f), style = MaterialTheme.typography.bodySmall) }
+      }
+      state.following?.let { n ->
+        Text(
+          "次: " + listOfNotNull(eventTimeText(n), n.title).joinToString(" "),
+          color = Color.White.copy(alpha = 0.75f), style = MaterialTheme.typography.bodySmall,
+          maxLines = 1, overflow = TextOverflow.Ellipsis,
+        )
+      }
+    }
+    IconButton(onClick = onExit) {
+      Icon(Icons.Filled.FullscreenExit, contentDescription = "全画面を終了", tint = Color.White)
+    }
+  }
+}
+
+/**
+ * The buttons of full screen, at the bottom (iOS: ControlBar): channel up / down, stop or play,
+ * mute, captions, picture in picture, guide and settings. [onUse] keeps the controls on screen.
+ */
+@Composable
+private fun FullScreenControls(
+  state: SessionState,
+  model: PlayerModel,
+  playing: Boolean,
+  muted: Boolean,
+  showCaptions: Boolean,
+  onPictureInPicture: (() -> Unit)?,
+  onGuide: () -> Unit,
+  onSettings: () -> Unit,
+  onUse: () -> Unit,
+  modifier: Modifier,
+) {
+  val hasChannels = state.spaces.isNotEmpty()
+  @Composable
+  fun button(icon: ImageVector, label: String, enabled: Boolean = true, action: () -> Unit) {
+    IconButton(onClick = { action(); onUse() }, enabled = enabled) {
+      Icon(icon, contentDescription = label, tint = if (enabled) Color.White else Color.White.copy(alpha = 0.4f))
+    }
+  }
+  Row(
+    modifier.background(Color.Black.copy(alpha = 0.55f), CircleShape).padding(horizontal = 8.dp),
+    verticalAlignment = Alignment.CenterVertically,
+  ) {
+    button(Icons.Filled.KeyboardArrowUp, "前のチャンネル", hasChannels) { model.stepChannel(-1) }
+    button(Icons.Filled.KeyboardArrowDown, "次のチャンネル", hasChannels) { model.stepChannel(1) }
+    // Live TV can't pause: stop releases the stream and the tuner, play connects again.
+    if (playing) {
+      button(Icons.Filled.Stop, "停止") { model.stopPlayback(byUser = true) }
+    } else {
+      button(Icons.Filled.PlayArrow, "再生") { model.play() }
+    }
+    Spacer(Modifier.width(16.dp))
+    button(if (muted) Icons.AutoMirrored.Filled.VolumeOff else Icons.AutoMirrored.Filled.VolumeUp, if (muted) "消音を解除" else "消音") {
+      model.toggleMute()
+    }
+    button(if (showCaptions) Icons.Filled.ClosedCaption else Icons.Filled.ClosedCaptionDisabled, if (showCaptions) "字幕を隠す" else "字幕を表示") {
+      model.setShowCaptions(!showCaptions)
+    }
+    if (onPictureInPicture != null && playing) {
+      button(Icons.Filled.PictureInPictureAlt, "ピクチャー・イン・ピクチャー", action = onPictureInPicture)
+    }
+    button(Icons.Filled.DateRange, "番組表", action = onGuide)
+    button(Icons.Filled.Settings, "設定", action = onSettings)
   }
 }
 
@@ -328,7 +440,7 @@ private fun PictureGestures(
   )
 }
 
-/** Landscape shows the picture alone, without system bars. */
+/** Full screen shows the picture alone, without system bars. */
 @Composable
 private fun FullScreen(on: Boolean) {
   val activity = LocalContext.current as? Activity ?: return
@@ -340,7 +452,8 @@ private fun FullScreen(on: Boolean) {
     } else {
       controller.show(WindowInsetsCompat.Type.systemBars())
     }
-    onDispose {}
+    // The guide or settings opened from full screen keep their bars.
+    onDispose { if (on) controller.show(WindowInsetsCompat.Type.systemBars()) }
   }
 }
 
