@@ -154,7 +154,8 @@ final class GuideStore: @unchecked Sendable {
 
     /// `services`: the channel list entries to look up. Events overlapping `from`…`to` (Unix
     /// seconds) of each, in order; with `eventID`, only that event, with its extended items; with
-    /// `search` and / or `genre`, only the events matching them (`EPGSearch`).
+    /// `search` and / or `genre`, only the events matching them (`EPGSearch`); with `limit` too,
+    /// only the first that many of them by start time over all services (`EPGStore.search`).
     struct Query: Decodable {
         struct Service: Decodable {
             var onid: UInt16?
@@ -167,6 +168,7 @@ final class GuideStore: @unchecked Sendable {
         var eventID: UInt16?
         var search: String?
         var genre: UInt8?
+        var limit: Int?
     }
 
     struct Reply: Encodable {
@@ -191,16 +193,29 @@ final class GuideStore: @unchecked Sendable {
         guard let q = try? JSONDecoder().decode(Query.self, from: Data(json)) else { return nil }
         let from = Date(timeIntervalSince1970: q.from), to = Date(timeIntervalSince1970: q.to)
         let search = EPGSearch(query: q.search ?? "", genre: q.genre)
+        func event(_ ev: EventInfo) -> Reply.Event? {
+            guard let start = ev.start, let duration = ev.duration else { return nil }
+            return .init(id: ev.eventID, start: start.timeIntervalSince1970, duration: duration,
+                         title: ev.title, text: ev.text, genre: ev.genre,
+                         extended: q.eventID == nil ? nil : ev.extended.map { .init(heading: $0.heading, text: $0.text) })
+        }
         let reply: Reply = queue.sync {
-            Reply(services: q.services.map { s in
-                guard let key = epg.key(originalNetworkID: s.onid, transportStreamID: s.tsid, serviceID: s.sid) else { return [] }
+            let keys = q.services.map { epg.key(originalNetworkID: $0.onid, transportStreamID: $0.tsid, serviceID: $0.sid) }
+            if let limit = q.limit, !search.isEmpty {
+                // Only the first hits leave the store: a common word can match thousands of events.
+                var lists = [[Reply.Event]](repeating: [], count: keys.count)
+                for hit in epg.search(search, services: keys, from: from, limit: min(max(limit, 0), 5000))
+                where hit.event.start! < to {
+                    if let e = event(hit.event) { lists[hit.service].append(e) }
+                }
+                return Reply(services: lists)
+            }
+            return Reply(services: keys.map { key in
+                guard let key else { return [] }
                 return epg.events(for: key, from: from, to: to).compactMap { ev in
-                    guard let start = ev.start, let duration = ev.duration else { return nil }
                     if let id = q.eventID, ev.eventID != id { return nil }
                     if !search.isEmpty, !search.matches(ev) { return nil }
-                    return .init(id: ev.eventID, start: start.timeIntervalSince1970, duration: duration,
-                                 title: ev.title, text: ev.text, genre: ev.genre,
-                                 extended: q.eventID == nil ? nil : ev.extended.map { .init(heading: $0.heading, text: $0.text) })
+                    return event(ev)
                 }
             })
         }

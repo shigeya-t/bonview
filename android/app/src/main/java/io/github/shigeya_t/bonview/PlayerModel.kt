@@ -635,7 +635,7 @@ class PlayerModel(application: Application) : AndroidViewModel(application) {
   suspend fun searchGuide(entries: List<ChannelEntry>, search: String, genre: Int?, from: Double, limit: Int = 500): List<Pair<ChannelEntry, GuideEvent>> =
     withContext(Dispatchers.Default) {
       // The guide holds at most about a week ahead.
-      val lists = query(entries, from, from + 30 * 86400.0, null, search, genre) ?: return@withContext emptyList()
+      val lists = query(entries, from, from + 30 * 86400.0, null, search, genre, limit) ?: return@withContext emptyList()
       lists.flatMapIndexed { i, events -> events.map { Triple(i, entries[i], it) } }
         .sortedWith(compareBy({ it.third.start }, { it.first }))
         .take(limit)
@@ -649,6 +649,7 @@ class PlayerModel(application: Application) : AndroidViewModel(application) {
 
   private fun query(
     entries: List<ChannelEntry>, from: Double, to: Double, eventId: Int?, search: String? = null, genre: Int? = null,
+    limit: Int? = null,
   ): List<List<GuideEvent>>? {
     val q = JSONObject()
     q.put("services", JSONArray(entries.map { e ->
@@ -663,6 +664,7 @@ class PlayerModel(application: Application) : AndroidViewModel(application) {
     eventId?.let { q.put("eventID", it) }
     search?.let { q.put("search", it) }
     genre?.let { q.put("genre", it) }
+    limit?.let { q.put("limit", it) }
     val bytes = NativeCore.epgQuery(session, q.toString().toByteArray(Charsets.UTF_8)) ?: return null
     val services = JSONObject(String(bytes, Charsets.UTF_8)).optJSONArray("services") ?: return null
     return (0 until services.length()).map { i ->
