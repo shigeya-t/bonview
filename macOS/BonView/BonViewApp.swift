@@ -50,6 +50,8 @@ struct BonViewApp: App {
                 .frame(minWidth: 480, minHeight: 300)
         }
         .defaultSize(width: 1100, height: 720)
+        // Shown next to 番組表 in the Window menu's list of windows.
+        .keyboardShortcut("e")
 
         Settings {
             SettingsView().environment(model).environment(AppUpdater.shared)
@@ -93,7 +95,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
 struct AppCommands: Commands {
     let model: AppModel
-    @Environment(\.openWindow) private var openWindow
 
     var body: some Commands {
         CommandGroup(after: .appInfo) {
@@ -175,8 +176,6 @@ struct AppCommands: Commands {
             }
             Button(model.showPanel ? "パネルを隠す" : "パネルを表示") { model.showPanel.toggle() }
                 .keyboardShortcut("p", modifiers: [.command, .option])
-            Button("番組表") { openWindow(id: "guide") }
-                .keyboardShortcut("e")
         }
     }
 
