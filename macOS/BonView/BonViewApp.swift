@@ -104,6 +104,11 @@ struct AppCommands: Commands {
             Button("TSファイルを開く…") { openFile() }.keyboardShortcut("o")
         }
         CommandGroup(replacing: .saveItem) {
+            // Replacing `.saveItem` also drops the standard Close item, and with it ⌘W in every window
+            // (TV, 番組表, settings). Send it down the responder chain like AppKit's own item.
+            Button("閉じる") { NSApp.sendAction(#selector(NSWindow.performClose(_:)), to: nil, from: nil) }
+                .keyboardShortcut("w")
+            Divider()
             Button("スクリーンショットを保存") { model.saveScreenshot() }.keyboardShortcut("s")
             Button("スクリーンショットをコピー") { model.copyScreenshot() }.keyboardShortcut("c", modifiers: [.command, .shift])
             Button("スクリーンショットのフォルダを開く") { model.revealScreenshotFolder() }
