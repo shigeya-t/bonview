@@ -144,22 +144,42 @@ struct StatusBar: View {
                     .help(model.showCaptions ? "字幕あり（表示中）" : "字幕あり（非表示）")
             }
             AudioSwitches()
+            // The figures below change every second: each keeps the width of its widest usual
+            // text, so the caption badge and the audio switches to their left stay put.
             if case .connected = model.state {
-                Label(model.signalText, systemImage: "antenna.radiowaves.left.and.right")
+                Label {
+                    Text(model.signalText).monospacedDigit().stableWidth("88.88 dB")
+                } icon: {
+                    Image(systemName: "antenna.radiowaves.left.and.right")
+                }
             }
             Text(String(format: "%.2f Mbps", model.status.bitrateMbps)).monospacedDigit()
+                .stableWidth("88.88 Mbps")
             if model.status.errorPackets + model.status.continuityErrors > 0 {
                 Text("D:\(model.status.continuityErrors) E:\(model.status.errorPackets)")
                     .foregroundStyle(.orange).monospacedDigit()
+                    .stableWidth("D:888 E:8888")
             }
             if let t = model.broadcastTime {
                 Text(t, format: .dateTime.hour().minute().second()).monospacedDigit()
+                    .stableWidth("88:88:88")
             }
         }
         .font(.callout)
         .padding(.horizontal, 10)
         .frame(height: 24)
         .background(.bar)
+    }
+}
+
+private extension View {
+    /// At least as wide as `template` in the same font (wider only when the text outgrows it),
+    /// right-aligned, so a changing figure doesn't move what sits to its left.
+    func stableWidth(_ template: String) -> some View {
+        ZStack(alignment: .trailing) {
+            Text(template).monospacedDigit().hidden().accessibilityHidden(true)
+            self
+        }
     }
 }
 
