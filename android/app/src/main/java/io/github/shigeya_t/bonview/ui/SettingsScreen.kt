@@ -3,6 +3,7 @@ package io.github.shigeya_t.bonview.ui
 import android.content.Context
 import android.net.Uri
 import android.provider.OpenableColumns
+import android.widget.Toast
 import androidx.activity.compose.LocalActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -25,6 +26,7 @@ import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.FileOpen
 import androidx.compose.material.icons.filled.Movie
 import androidx.compose.material.icons.filled.Remove
+import androidx.compose.material.icons.filled.Save
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
@@ -44,6 +46,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -58,10 +61,17 @@ import io.github.shigeya_t.bonview.NativeCore
 import io.github.shigeya_t.bonview.PlayerModel
 import io.github.shigeya_t.bonview.ServerProfile
 import io.github.shigeya_t.bonview.SessionState
+import io.github.shigeya_t.bonview.SettingsBackup
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.io.ByteArrayOutputStream
 import java.nio.ByteBuffer
 import java.nio.charset.Charset
 import java.nio.charset.CodingErrorAction
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -94,12 +104,68 @@ fun SettingsScreen(
     val error = model.playFile(uri)
     if (error == null) onBack() else fileError = error
   }
+  var pendingBackup by remember { mutableStateOf<SettingsBackup?>(null) }
+  var exportError by remember { mutableStateOf<String?>(null) }
+  val scope = rememberCoroutineScope()
+  // A BonView settings file (written by 「設定を書き出す…」), else a BonDriver .ini / .conf.
   val importer = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
     if (uri == null) return@rememberLauncherForActivityResult
     runCatching { readConfigFile(context, uri) }
-      .mapCatching { (text, name) -> ServerProfile.fromConfigFile(text, name).getOrThrow() }
-      .onSuccess(onImported)
+      .mapCatching { (text, name) ->
+        SettingsBackup.parse(text)?.let { return@mapCatching it }
+        require(text.length <= MAX_CONFIG_SIZE) { "設定ファイルとしては大きすぎます" }
+        ServerProfile.fromConfigFile(text, name).getOrThrow()
+      }
+      .onSuccess { result ->
+        when (result) {
+          is SettingsBackup -> pendingBackup = result
+          is ServerProfile -> onImported(result)
+        }
+      }
       .onFailure { importError = it.message ?: "設定ファイルを読めません" }
+  }
+  val exporter = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
+    if (uri == null) return@rememberLauncherForActivityResult
+    val bytes = model.exportSettings()
+    scope.launch {
+      val result = withContext(Dispatchers.IO) {
+        runCatching {
+          context.contentResolver.openOutputStream(uri, "wt")?.use { it.write(bytes) } ?: error("ファイルを作れません")
+        }
+      }
+      result
+        .onSuccess { Toast.makeText(context, "設定を書き出しました", Toast.LENGTH_SHORT).show() }
+        .onFailure { exportError = it.message ?: "ファイルを作れません" }
+    }
+  }
+  pendingBackup?.let { backup ->
+    val replaced = backup.profiles.count { p -> profiles.any { it.id.equals(p.id, ignoreCase = true) } }
+    AlertDialog(
+      onDismissRequest = { pendingBackup = null },
+      title = { Text("設定を読み込みますか？") },
+      text = {
+        Text(
+          "サーバー ${backup.profiles.size} 件と、それぞれのチャンネルリスト、表示の設定を読み込みます。" +
+            (if (replaced > 0) "\n今あるサーバーのうち同じもの $replaced 件は、ファイルの内容で置き換えられます。" else ""),
+        )
+      },
+      confirmButton = {
+        TextButton(onClick = {
+          pendingBackup = null
+          model.importSettings(backup)
+          Toast.makeText(context, "設定を読み込みました", Toast.LENGTH_SHORT).show()
+        }) { Text("読み込む") }
+      },
+      dismissButton = { TextButton(onClick = { pendingBackup = null }) { Text("キャンセル") } },
+    )
+  }
+  exportError?.let { message ->
+    AlertDialog(
+      onDismissRequest = { exportError = null },
+      title = { Text("設定を書き出せません") },
+      text = { Text(message) },
+      confirmButton = { TextButton(onClick = { exportError = null }) { Text("OK") } },
+    )
   }
   importError?.let { message ->
     AlertDialog(
@@ -161,9 +227,29 @@ fun SettingsScreen(
         Column {
           Text("設定ファイルから読み込む…")
           Text(
-            "BonDriver_Proxy.ini / .conf、BonDriver_Tunnel の ini",
+            "BonDriver_Proxy.ini / .conf、BonDriver_Tunnel の ini、BonView で書き出した設定",
             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
           )
+        }
+      }
+      if (profiles.isNotEmpty()) {
+        Row(
+          Modifier.fillMaxWidth()
+            .clickable {
+              val date = SimpleDateFormat("yyyyMMdd", Locale.US).format(Date())
+              exporter.launch("BonView設定_$date.json")
+            }
+            .padding(horizontal = 20.dp, vertical = 14.dp),
+          verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+          Icon(Icons.Filled.Save, contentDescription = null)
+          Column {
+            Text("設定を書き出す…")
+            Text(
+              "サーバー（アドレスを含む）、チャンネルリスト、表示の設定を 1 つのファイルに保存します。番組表は含みません",
+              style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+          }
         }
       }
       if (profiles.isNotEmpty()) {
@@ -388,21 +474,22 @@ private fun SecondsStepper(label: String, value: Int, onChange: (Int) -> Unit) {
   }
 }
 
-/** The text and name of a picked settings file. Windows .ini files are usually Shift_JIS. */
+/** The text and name of a picked settings file. Windows .ini files are usually Shift_JIS; BonView's own are UTF-8. */
 private fun readConfigFile(context: Context, uri: Uri): Pair<String, String> {
   val resolver = context.contentResolver
   val name = resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
     if (c.moveToFirst()) c.getString(0) else null
   } ?: uri.lastPathSegment?.substringAfterLast('/') ?: "BonDriver.ini"
   val bytes = resolver.openInputStream(uri)?.use { input ->
-    // A settings file is a few hundred bytes: refuse anything that is clearly something else.
+    // An .ini is a few hundred bytes, BonView's settings file with many scanned servers a few hundred KiB:
+    // refuse anything that is clearly something else.
     val out = ByteArrayOutputStream()
     val buffer = ByteArray(8192)
     while (true) {
       val n = input.read(buffer)
       if (n < 0) break
       out.write(buffer, 0, n)
-      require(out.size() <= MAX_CONFIG_SIZE) { "設定ファイルとしては大きすぎます" }
+      require(out.size() <= MAX_SETTINGS_FILE_SIZE) { "設定ファイルとしては大きすぎます" }
     }
     out.toByteArray()
   } ?: throw IllegalArgumentException("ファイルを開けません")
@@ -413,4 +500,7 @@ private fun readConfigFile(context: Context, uri: Uri): Pair<String, String> {
   return text.removePrefix("\uFEFF") to name
 }
 
+/** An .ini / .conf (as the native parser expects). */
 private const val MAX_CONFIG_SIZE = 256 * 1024
+/** BonView's own settings file. */
+private const val MAX_SETTINGS_FILE_SIZE = 8 * 1024 * 1024

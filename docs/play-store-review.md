@@ -17,7 +17,7 @@ iOS の申請は [app-store-review.md](app-store-review.md)、審査用のデモ
   for f in base/lib/*/*.so; do echo "$f $("$R" -lW "$f" | awk '$1=="LOAD"{print $NF}' | sort -u | tr '\n' ' ')"; done
   ```
 
-- [x] バックアップと機種変更の転送の対象外（`android:allowBackup="false"` + `data_extraction_rules.xml`）。プライバシーポリシーと一致。
+- [x] バックアップと機種変更の転送の対象外（`android:allowBackup="false"` + `data_extraction_rules.xml`）。プライバシーポリシーと一致。設定の書き出し（「設定を書き出す…」）は利用者が選んだ場所へのファイル保存で、データの収集・共有には当たらない（ポリシーに記載済み）。
 - [x] リリース署名はアップロード鍵（`android/local.properties` の `signing.*`、コミットしない）。アプリの署名鍵は Play アプリ署名（Play App Signing）に任せる。
   **アップロード鍵（`.jks`）とパスワードは別の場所にもバックアップする**（なくした場合は Play Console からアップロード鍵のリセットを申請できますが、数日かかります）。
 - [x] 本番の AdMob ID（`admob.appId` / `admob.bannerUnitId`）を `android/local.properties` に記入済み。デバッグビルドは常にテスト ID。

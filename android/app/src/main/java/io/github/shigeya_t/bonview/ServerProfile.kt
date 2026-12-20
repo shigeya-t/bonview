@@ -183,6 +183,40 @@ class Settings(context: Context) {
     }.apply()
   }
 
+  /** One server's channel list and last channels, for a settings file ([SettingsBackup]). */
+  fun profileData(profileId: String): JSONObject = JSONObject().apply {
+    put("scan", JSONArray(scan(profileId).map { it.json }))
+    for (key in PROFILE_LISTS) put(key, JSONArray(stringList("$key.$profileId")))
+    // "<space>-<ch>" only, as the Apple apps read it: the service is in lastServices.
+    lastChannel(profileId)?.let { (space, ch) -> put("lastChannel", "$space-$ch") }
+    put("lastServices", lastServices(profileId))
+  }
+
+  /** Replaces one server's channel list with one from a settings file, keeping only well-formed values. */
+  fun setProfileData(profileId: String, o: JSONObject) {
+    val scan = o.optJSONArray("scan")?.let { a ->
+      (0 until minOf(a.length(), MAX_ITEMS)).mapNotNull { i -> a.optJSONObject(i)?.let { runCatching { ScannedChannel.parse(it) }.getOrNull() } }
+    } ?: emptyList()
+    val lastServices = JSONObject()
+    o.optJSONObject("lastServices")?.let { s ->
+      for (key in s.keys().asSequence().take(MAX_ITEMS)) {
+        val sid = s.opt(key) as? Int ?: continue
+        if (ENTRY_KEY.matches(key) && sid in 0..0xFFFF) lastServices.put(key, sid)
+      }
+    }
+    prefs.edit().apply {
+      putString("scan.$profileId", ScannedChannel.toJson(scan))
+      for (key in PROFILE_LISTS) {
+        val a = o.optJSONArray(key)
+        val ids = if (a == null) emptyList() else (0 until minOf(a.length(), MAX_ITEMS)).mapNotNull { a.opt(it) as? String }
+        putString("$key.$profileId", JSONArray(ids.filter { ENTRY_ID.matches(it) }).toString())
+      }
+      val last = o.optStringOrNull("lastChannel")
+      if (last != null && LAST_CHANNEL.matches(last)) putString("lastChannel.$profileId", last) else remove("lastChannel.$profileId")
+      putString("lastServices.$profileId", lastServices.toString())
+    }.apply()
+  }
+
   // Channel scan and the channel list (keys as in the Apple apps).
 
   fun scan(profileId: String): List<ScannedChannel> = ScannedChannel.parseList(prefs.getString("scan.$profileId", null))
@@ -260,6 +294,16 @@ class Settings(context: Context) {
     set(value) {
       prefs.edit().putFloat("volume", value).apply()
     }
+
+  private companion object {
+    /** The per-server entry ID lists ("<space>-<ch>-<sid>"). */
+    val PROFILE_LISTS = listOf("channelOrder", "hiddenChannels", "knownChannels")
+    val ENTRY_ID = Regex("""\d+-\d+-\d+""")
+    val ENTRY_KEY = Regex("""\d+-\d+""")
+    val LAST_CHANNEL = Regex("""\d+-\d+(-\d+)?""")
+    /** Far more channels or entries than any server has: the rest of a file claiming more is ignored. */
+    const val MAX_ITEMS = 10_000
+  }
 }
 
 /** How interlaced video (MPEG-2 1080i, decoded in software) is deinterlaced (PlaybackCore `DeinterlaceMode`). */
