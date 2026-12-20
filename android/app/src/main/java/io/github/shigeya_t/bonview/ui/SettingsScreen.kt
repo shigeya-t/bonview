@@ -139,7 +139,7 @@ fun SettingsScreen(
     }
   }
   pendingBackup?.let { backup ->
-    val replaced = backup.profiles.count { p -> profiles.any { it.id == p.id } }
+    val replaced = backup.profiles.count { p -> profiles.any { it.id.equals(p.id, ignoreCase = true) } }
     AlertDialog(
       onDismissRequest = { pendingBackup = null },
       title = { Text("設定を読み込みますか？") },

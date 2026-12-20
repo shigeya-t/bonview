@@ -187,7 +187,8 @@ class Settings(context: Context) {
   fun profileData(profileId: String): JSONObject = JSONObject().apply {
     put("scan", JSONArray(scan(profileId).map { it.json }))
     for (key in PROFILE_LISTS) put(key, JSONArray(stringList("$key.$profileId")))
-    prefs.getString("lastChannel.$profileId", null)?.let { put("lastChannel", it) }
+    // "<space>-<ch>" only, as the Apple apps read it: the service is in lastServices.
+    lastChannel(profileId)?.let { (space, ch) -> put("lastChannel", "$space-$ch") }
     put("lastServices", lastServices(profileId))
   }
 

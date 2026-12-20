@@ -483,10 +483,14 @@ class PlayerModel(application: Application) : AndroidViewModel(application) {
    */
   fun importSettings(backup: SettingsBackup) {
     val list = _profiles.value.toMutableList()
+    val imported = mutableListOf<String>()
     for (p in backup.profiles) {
-      val i = list.indexOfFirst { it.id == p.id }
-      if (i >= 0) list[i] = p else list.add(p)
-      settings.setProfileData(p.id, backup.profileData[p.id] ?: JSONObject())
+      // IDs are UUIDs, in upper case from the Apple apps: a server that went there and back keeps its ID here.
+      val i = list.indexOfFirst { it.id.equals(p.id, ignoreCase = true) }
+      val profile = if (i >= 0) p.copy(id = list[i].id) else p
+      if (i >= 0) list[i] = profile else list.add(profile)
+      settings.setProfileData(profile.id, backup.profileData[p.id] ?: JSONObject())
+      imported.add(profile.id)
     }
     _profiles.value = list
     settings.profiles = list
@@ -499,8 +503,8 @@ class PlayerModel(application: Application) : AndroidViewModel(application) {
     (o.opt("epgAutoGrab") as? Boolean)?.let(::setEpgAutoGrab)
     // The current server was replaced (address, channel list), or there was none: (re)connect.
     val current = _currentProfileId.value?.takeIf { id -> list.any { it.id == id } }
-    if (current == null || backup.profiles.any { it.id == current }) {
-      val target = current ?: backup.currentProfileId?.takeIf { id -> list.any { it.id == id } } ?: list.first().id
+    if (current == null || current in imported) {
+      val target = current ?: list.firstOrNull { it.id.equals(backup.currentProfileId, ignoreCase = true) }?.id ?: list.first().id
       _currentProfileId.value = null
       selectProfile(target)
     }
