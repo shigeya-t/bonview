@@ -460,6 +460,52 @@ class PlayerModel(application: Application) : AndroidViewModel(application) {
     }
   }
 
+  // MARK: - Settings file
+
+  /** Every server with its channel list, and the display settings ([SettingsBackup]). */
+  fun exportSettings(): ByteArray {
+    val list = _profiles.value
+    val prefs = JSONObject().apply {
+      put("showCaptions", _showCaptions.value)
+      put("captionStyle", _captionStyle.value.key)
+      put("backgroundPlayback", _backgroundPlayback.value)
+      put("deinterlaceMode", _deinterlace.value.key)
+      put("volume", _volume.value.toDouble())
+      put("epgAutoGrab", _epgAutoGrab.value)
+    }
+    val backup = SettingsBackup(list, _currentProfileId.value, list.associate { it.id to settings.profileData(it.id) }, prefs)
+    return backup.toJson().toString(2).toByteArray(Charsets.UTF_8)
+  }
+
+  /**
+   * Adds the servers of a settings file (replacing those with the same ID, with their channel
+   * lists) and applies its display settings. Servers that are not in the file are kept.
+   */
+  fun importSettings(backup: SettingsBackup) {
+    val list = _profiles.value.toMutableList()
+    for (p in backup.profiles) {
+      val i = list.indexOfFirst { it.id == p.id }
+      if (i >= 0) list[i] = p else list.add(p)
+      settings.setProfileData(p.id, backup.profileData[p.id] ?: JSONObject())
+    }
+    _profiles.value = list
+    settings.profiles = list
+    val o = backup.preferences
+    (o.opt("showCaptions") as? Boolean)?.let(::setShowCaptions)
+    (o.opt("captionStyle") as? String)?.let { setCaptionStyle(CaptionStyle.of(it)) }
+    (o.opt("backgroundPlayback") as? Boolean)?.let(::setBackgroundPlayback)
+    (o.opt("deinterlaceMode") as? String)?.let { setDeinterlace(DeinterlaceMode.of(it)) }
+    (o.opt("volume") as? Number)?.toFloat()?.takeIf { !it.isNaN() }?.let { setVolume(it.coerceIn(0f, 1f)) }
+    (o.opt("epgAutoGrab") as? Boolean)?.let(::setEpgAutoGrab)
+    // The current server was replaced (address, channel list), or there was none: (re)connect.
+    val current = _currentProfileId.value?.takeIf { id -> list.any { it.id == id } }
+    if (current == null || backup.profiles.any { it.id == current }) {
+      val target = current ?: backup.currentProfileId?.takeIf { id -> list.any { it.id == id } } ?: list.first().id
+      _currentProfileId.value = null
+      selectProfile(target)
+    }
+  }
+
   // MARK: - Channel list
 
   private fun loadChannels() {
