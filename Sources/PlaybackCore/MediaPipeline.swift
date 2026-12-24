@@ -84,7 +84,7 @@ public final class MediaPipeline<Presenter: MediaPresenter>: @unchecked Sendable
     private var superimpose = CaptionDecoder()
     private var captionLanguage = 0
     /// Decoded caption states waiting for their presentation time.
-    private var pendingCaptions: [(time: Double, superimpose: Bool, frame: CaptionFrame)] = []
+    private var pendingCaptions = CaptionQueue()
     private var shownCaption = CaptionFrame()
     private var shownSuperimpose = CaptionFrame()
     private var captionPID: UInt16?
@@ -303,16 +303,15 @@ public final class MediaPipeline<Presenter: MediaPresenter>: @unchecked Sendable
             a.feed(pes.payload, pts: pts, dts: dts)
         case .caption:
             let languages = captions.languages
-            let changed = captions.feed(pes.payload)
+            captions.feed(pes.payload)
             if captions.languages != languages {
                 let l = captions.languages
                 main { $0.onCaptionLanguages?(l) }
             }
-            guard changed else { return }
-            enqueueCaption(pes, superimpose: false, captions.frame)
+            enqueueCaption(pes, superimpose: false, captions.steps)
         case .superimpose:
-            guard superimpose.feed(pes.payload) else { return }
-            enqueueCaption(pes, superimpose: true, superimpose.frame)
+            superimpose.feed(pes.payload)
+            enqueueCaption(pes, superimpose: true, superimpose.steps)
         }
     }
 
@@ -345,11 +344,10 @@ public final class MediaPipeline<Presenter: MediaPresenter>: @unchecked Sendable
         audio?.setDualMonoMode(status.isDualMono ? dualMono : .both)
     }
 
-    private func enqueueCaption(_ pes: PESPacket, superimpose: Bool, _ frame: CaptionFrame) {
-        // No PTS (asynchronous PES, usual for superimpose) → show as soon as possible.
-        let t = pes.pts.map { Double(unwrap.peek($0)) / 90000 } ?? -.infinity
-        pendingCaptions.append((t, superimpose, frame))
-        if pendingCaptions.count > 64 { pendingCaptions.removeFirst(pendingCaptions.count - 64) }
+    private func enqueueCaption(_ pes: PESPacket, superimpose: Bool, _ steps: [CaptionStep]) {
+        guard !steps.isEmpty else { return }
+        pendingCaptions.add(steps, start: pes.pts.map { Double(unwrap.peek($0)) / 90000 }, superimpose: superimpose,
+                            clock: presenter.clockSeconds)
     }
 
     // MARK: - Captions
@@ -358,7 +356,7 @@ public final class MediaPipeline<Presenter: MediaPresenter>: @unchecked Sendable
         queue.async { [self] in
             captionLanguage = index
             captions.languageIndex = index
-            pendingCaptions.removeAll { !$0.superimpose }
+            pendingCaptions.removeCaptions()
             shownCaption = CaptionFrame()
             main { $0.onCaption?(CaptionFrame()) }
         }
@@ -383,19 +381,7 @@ public final class MediaPipeline<Presenter: MediaPresenter>: @unchecked Sendable
     /// Hands captions whose time has come to the callback queue. Called after every input chunk.
     private func deliverCaptions() {
         guard !pendingCaptions.isEmpty, let clock = presenter.clockSeconds else { return }
-        var caption: CaptionFrame?, sup: CaptionFrame?
-        // Per plane, deliver the due prefix (latest state wins); the planes don't block each other.
-        // > 10 s ahead: bogus PTS, show now.
-        var blocked = (caption: false, superimpose: false)
-        pendingCaptions.removeAll { e in
-            let isBlocked = e.superimpose ? blocked.superimpose : blocked.caption
-            guard !isBlocked, e.time <= clock || e.time > clock + 10 else {
-                if e.superimpose { blocked.superimpose = true } else { blocked.caption = true }
-                return false
-            }
-            if e.superimpose { sup = e.frame } else { caption = e.frame }
-            return true
-        }
+        let (caption, sup) = pendingCaptions.due(clock: clock)
         if let caption, caption != shownCaption {
             shownCaption = caption
             main { $0.onCaption?(caption) }

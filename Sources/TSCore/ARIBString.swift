@@ -67,6 +67,7 @@ public enum ARIBString {
         case underline(Bool)                 // STL / SPL
         case enclosure(Int)                  // HLC
         case repeatNext(Int)                 // RPC (0 = to the end of the line)
+        case wait(Int)                       // TIME 0x20 P (tenths of a second)
         case csi(final: UInt8, params: [Int])
     }
 
@@ -234,6 +235,9 @@ public enum ARIBString {
             case 0x98: if let n = param(1) { control(.repeatNext(n)) }; return 2
             case 0x99: control(.underline(false)); return 1
             case 0x9A: control(.underline(true)); return 1
+            case 0x9D:
+                if raw(1) == 0x20, let n = param(2) { control(.wait(n)) }
+                return c1Length(b, i)
             case 0x9B:
                 let n = c1Length(b, i)
                 // CSI P1 ; P2 … 0x20 F

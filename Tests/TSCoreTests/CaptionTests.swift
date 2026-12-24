@@ -184,6 +184,46 @@ enum CaptionBuilder {
         #expect(g.background == CaptionColor(0, 0, 0, 128))
     }
 
+    /// Text, TIME wait and CS in one statement: the text must not get lost.
+    @Test func waitThenClearKeepsTheText() throws {
+        var dec = CaptionDecoder()
+        let changed = dec.feed(CaptionBuilder.statement([0x0C] + CaptionBuilder.kanji("字") + [0x9D, 0x20, 0x40 + 15, 0x0C]))
+        #expect(changed)
+        #expect(dec.steps.map(\.delay) == [0, 1.5])
+        #expect(dec.steps.map(\.frame.lines) == [["字"], []])
+        #expect(dec.frame.lines.isEmpty)
+        // Two texts in a row, each with its own time (waits add up).
+        dec.feed(CaptionBuilder.statement([0x0C] + CaptionBuilder.kanji("一") + [0x9D, 0x20, 0x7F, 0x9D, 0x20, 0x41, 0x0C]
+            + CaptionBuilder.kanji("二")))
+        #expect(dec.steps.map(\.delay) == [0, 6.4])
+        #expect(dec.steps.map(\.frame.lines) == [["一"], ["二"]])
+        // No wait: one state. Anything else in the PES: none.
+        dec.feed(CaptionBuilder.statement([0x0C] + CaptionBuilder.kanji("三")))
+        #expect(dec.steps.map(\.frame.lines) == [["三"]])
+        dec.feed(CaptionBuilder.management(languages: ["jpn"]))
+        #expect(dec.steps.isEmpty)
+    }
+
+    /// The wait may end one data unit and the clear start the next.
+    @Test func waitCountsAcrossDataUnits() {
+        var dec = CaptionDecoder()
+        let units = [CaptionBuilder.unit([0x0C] + CaptionBuilder.kanji("字") + [0x9D, 0x20, 0x54]), CaptionBuilder.unit([0x0C])]
+        dec.feed(CaptionBuilder.pesPayload(groupID: 1, groupData: [0x3F] + CaptionBuilder.loop(units)))
+        #expect(dec.steps.map(\.delay) == [0, 2])
+        #expect(dec.steps.map(\.frame.lines) == [["字"], []])
+    }
+
+    @Test func endlessWaitsAreBounded() {
+        var dec = CaptionDecoder()
+        let once: [UInt8] = CaptionBuilder.kanji("字") + [0x9D, 0x20, 0x41]
+        let body: [UInt8] = Array(repeating: once, count: 500).flatMap { $0 } + [0x0C]
+        dec.feed(CaptionBuilder.statement(body))
+        #expect(dec.steps.count <= CaptionScreen.maxSteps)
+        #expect(dec.steps.last?.frame.lines.isEmpty == true)
+        dec.feed(CaptionBuilder.statement([0x9D, 0x20])) // cut short
+        #expect(dec.steps.count == 1)
+    }
+
     @Test func sizesAndRuby() throws {
         var screen = CaptionScreen()
         // MSZ "A", SSZ "る", NSZ "字"
