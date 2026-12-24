@@ -122,12 +122,28 @@ public enum LogoPNG {
         }
         guard let ihdrEnd else { return nil }
         if hasPalette { return Data(b) }
-        let clut = CaptionColor.clut
-        var out = Array(b[0..<ihdrEnd])
-        out += chunk("PLTE", clut.flatMap { [$0.r, $0.g, $0.b] })
-        out += chunk("tRNS", clut.map(\.a))
-        out += b[ihdrEnd...]
-        return Data(out)
+        return Data(b[0..<ihdrEnd] + paletteChunks + b[ihdrEnd...])
+    }
+
+    private static let paletteChunks = paletteChunks(CaptionColor.clut)
+
+    /// What `complete` inserted up to 0.1.21, when colours 64–127 were off by one: 64–127 repeated
+    /// 0–63 at half opacity, the transparent one included.
+    static let oldPaletteChunks: [UInt8] = {
+        let opaque = CaptionColor.clut[..<64]
+        return paletteChunks(opaque + opaque.map { $0.isTransparent ? $0 : CaptionColor($0.r, $0.g, $0.b, 128) })
+    }()
+
+    private static func paletteChunks<C: Collection>(_ clut: C) -> [UInt8] where C.Element == CaptionColor {
+        chunk("PLTE", clut.flatMap { [$0.r, $0.g, $0.b] }) + chunk("tRNS", clut.map(\.a))
+    }
+
+    /// Replaces the wrong palette of a logo saved (or shared by another device) by an older version;
+    /// any other image is returned as is.
+    static func repairingPalette(_ png: Data) -> Data {
+        let start = signature.count + 25, old = oldPaletteChunks // after IHDR
+        guard png.count >= start + old.count, png.dropFirst(start).prefix(old.count).elementsEqual(old) else { return png }
+        return Data(png.prefix(start) + paletteChunks + png.dropFirst(start + old.count))
     }
 
     static func chunk(_ type: String, _ data: [UInt8]) -> [UInt8] {
@@ -216,6 +232,8 @@ public struct LogoStore: Sendable, Equatable, Codable {
         // Also guards images read from a saved or shared file, which did not come through
         // `LogoPNG.complete` here.
         guard LogoPNG.dimensions(image.png) != nil else { return false }
+        var image = image
+        image.png = LogoPNG.repairingPalette(image.png)
         if logos[key]?[image.type] == image { return false }
         // Untrusted input: logos of endless (network, logo ID) pairs are not kept.
         guard logos[key] != nil || logos.count < Self.maxEntries else { return false }

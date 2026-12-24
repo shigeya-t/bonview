@@ -176,9 +176,9 @@ enum CaptionBuilder {
 
     @Test func coloursAndPalette() throws {
         var screen = CaptionScreen()
-        // YLF (palette 0), COL palette 4 (the half-opacity copy of 0–15), COL background 0.
+        // YLF (palette 0), COL palette 4, COL background 1 (index 65: half-opacity black).
         // Colours are resolved against the palette in effect when they are designated.
-        screen.apply([0x83, 0x90, 0x20, 0x44, 0x90, 0x50] + CaptionBuilder.kanji("色"))
+        screen.apply([0x83, 0x90, 0x20, 0x44, 0x90, 0x51] + CaptionBuilder.kanji("色"))
         let g = try #require(screen.frame.glyphs.first)
         #expect(g.foreground == CaptionColor(255, 255, 0))
         #expect(g.background == CaptionColor(0, 0, 0, 128))
@@ -304,7 +304,15 @@ enum CaptionBuilder {
         #expect(CaptionColor.clut.count == 128)
         #expect(CaptionColor.clut[8].isTransparent)
         #expect(CaptionColor.clut[7] == CaptionColor(255, 255, 255))
-        #expect(CaptionColor.clut[64] == CaptionColor(0, 0, 0, 128))
+        #expect(CaptionColor.clut[16] == CaptionColor(0, 0, 85))
+        // The opaque colours end at 64, so the half-opacity ones start at 65 and skip the transparent one.
+        #expect(CaptionColor.clut[64] == CaptionColor(255, 255, 170))
+        #expect(CaptionColor.clut[65] == CaptionColor(0, 0, 0, 128))
+        #expect(CaptionColor.clut[66] == CaptionColor(255, 0, 0, 128))
+        #expect(CaptionColor.clut[72] == CaptionColor(255, 255, 255, 128))
+        #expect(CaptionColor.clut[73] == CaptionColor(170, 0, 0, 128))
+        #expect(CaptionColor.clut[127] == CaptionColor(255, 255, 85, 128))
+        #expect(Set(CaptionColor.clut).count == 128)
     }
 
     @Test func demuxerRoutesSuperimpose() {

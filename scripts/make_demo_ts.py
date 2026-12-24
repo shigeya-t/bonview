@@ -277,9 +277,9 @@ def caption_statement(k: int) -> bytes:
 
 
 def superimpose_statement(text: str) -> bytes:
-    """Top-left banner: half-opacity black background (palette 4), white text."""
+    """Top-left banner: half-opacity black background (palette 4, colour 1), white text."""
     body = (b"\x0C" + CAPTION_HEADER + csi("960;540", 0x56) + csi("0;0", 0x5F) + acps(40, 80)
-            + b"\x90\x20\x44\x90\x50\x90\x20\x40\x87\x0F" + arib(text))
+            + b"\x90\x20\x44\x90\x51\x90\x20\x40\x87\x0F" + arib(text))
     return b"\x3F" + caption_units(body)
 
 

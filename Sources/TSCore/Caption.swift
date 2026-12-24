@@ -120,9 +120,10 @@ public struct CaptionColor: Hashable, Sendable {
     public init(_ r: UInt8, _ g: UInt8, _ b: UInt8, _ a: UInt8 = 255) { self.r = r; self.g = g; self.b = b; self.a = a }
     public var isTransparent: Bool { a == 0 }
 
-    /// ARIB default CLUT (STD-B24 vol.1 part 2, Table 7-?). Indices 0–15 are the standard set
-    /// (8 = transparent); 16–63 fill the remaining 0/85/170/255 RGB grid in order; 64–127 repeat
-    /// 0–63 at half opacity. Only 0–15 and the half-opacity black/colours are common in practice.
+    /// ARIB common fixed colours (STD-B24), shared by captions and broadcaster logos. Indices 0–15
+    /// are the standard set (8 = transparent); 16–64 fill the remaining 0/85/170/255 RGB grid in
+    /// order; 65–127 repeat the opaque colours of 0–63 at half opacity, without the transparent one.
+    /// So the half-opacity black behind most captions is 65: palette 4, colour 1 (not 0).
     public static let clut: [CaptionColor] = {
         let full: [CaptionColor] = [
             .init(0, 0, 0), .init(255, 0, 0), .init(0, 255, 0), .init(255, 255, 0),
@@ -132,14 +133,12 @@ public struct CaptionColor: Hashable, Sendable {
         ]
         var t = full
         let levels: [UInt8] = [0, 85, 170, 255]
-        outer: for r in levels { for g in levels { for b in levels {
+        for r in levels { for g in levels { for b in levels {
             let c = CaptionColor(r, g, b)
             if t.contains(c) { continue }
             t.append(c)
-            if t.count == 64 { break outer }
         } } }
-        while t.count < 64 { t.append(.init(0, 0, 0)) }
-        t += t.map { $0.a == 0 ? $0 : CaptionColor($0.r, $0.g, $0.b, 128) }
+        t += t[..<64].filter { !$0.isTransparent }.map { CaptionColor($0.r, $0.g, $0.b, 128) }
         return t
     }()
 }
