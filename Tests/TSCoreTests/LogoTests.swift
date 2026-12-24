@@ -97,6 +97,21 @@ enum LogoBuilder {
         #expect(LogoPNG.complete(png) == nil)
     }
 
+    /// Logos saved by 0.1.21 and earlier carry a palette whose colours 64–127 are off by one.
+    @Test func savedLogoWithTheOldPaletteIsRepaired() throws {
+        let png = LogoBuilder.png(width: 2, height: 2, index: 65)
+        let right = try #require(LogoPNG.complete(png))
+        let old = Data(png[..<33] + LogoPNG.oldPaletteChunks + png[33...])
+        #expect(old != right && old.count == right.count)
+        #expect(LogoPNG.repairingPalette(old) == right)
+        #expect(LogoPNG.repairingPalette(right) == right)
+        #expect(LogoPNG.repairingPalette(Data(png)) == Data(png))
+
+        let json = #"{"logos":[{"key":{"originalNetworkID":4,"logoID":1},"images":[{"type":5,"version":0,"png":"\#(old.base64EncodedString())"}]}],"services":[{"key":{"originalNetworkID":4,"serviceID":101},"logoID":1}]}"#
+        let decoded = try JSONDecoder().decode(LogoStore.self, from: Data(json.utf8))
+        #expect(decoded.image(originalNetworkID: 4, serviceID: 101)?.png == right)
+    }
+
     @Test func malformedCDTIsRejected() {
         let png = LogoBuilder.png(width: 2, height: 2, index: 0)
         var s = LogoBuilder.cdt(onid: 1, downloadDataID: 1, type: 9, logoID: 1, version: 1, png: png)
