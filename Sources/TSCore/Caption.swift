@@ -258,11 +258,19 @@ public struct CaptionFrame: Hashable, Sendable {
     }
 }
 
+/// A state of the plane while a statement is processed: TIME makes it wait, usually to clear the
+/// text it has just written after a few seconds.
+public struct CaptionStep: Equatable, Sendable {
+    /// Seconds after the statement's presentation time.
+    public var delay: Double
+    public var frame: CaptionFrame
+}
+
 // MARK: - Layout
 
 /// The caption plane: interprets statement bodies (positioning, sizes, colours, DRCS) into
 /// glyphs, following ARIB STD-B24 vol.1 part 3 chapter 8 / part 2 chapter 7. Vertical writing,
-/// flashing, scrolling and TIME waits are not modelled.
+/// flashing and scrolling are not modelled.
 public struct CaptionScreen: Equatable, Sendable {
     public private(set) var frame = CaptionFrame()
     /// DRCS patterns received so far, by character code.
@@ -358,8 +366,15 @@ public struct CaptionScreen: Equatable, Sendable {
 
     // MARK: Statements
 
+    /// States kept per statement (untrusted input: each may hold a full plane). Later waits are ignored.
+    static let maxSteps = 16
+
     /// Applies one statement body (data unit 0x20). The writing format is initialised first.
-    public mutating func apply(_ statement: [UInt8]) {
+    /// Returns the plane before each TIME wait and at the end.
+    @discardableResult
+    public mutating func apply(_ statement: [UInt8]) -> [CaptionStep] {
+        var steps: [CaptionStep] = []
+        var waited = 0 // tenths of a second
         setFormat(defaultFormat)
         size = .normal; palette = 0; fg = CaptionColor.clut[7]; bg = CaptionColor.clut[8]; underline = false; enclosure = 0; repeatCount = 1
         var d = ARIBString.Decoder.caption()
@@ -369,9 +384,15 @@ public struct CaptionScreen: Equatable, Sendable {
             case .text(let s): put(.text(s))
             case .drcs(let code):
                 if let p = drcs[code] { put(.drcs(p)) } else { put(.text("〓")) }
+            case .control(.wait(let tenths)):
+                guard tenths > 0, steps.count < Self.maxSteps - 1 else { continue }
+                steps.append(CaptionStep(delay: Double(waited) / 10, frame: frame))
+                waited += tenths
             case .control(let c): control(c)
             }
         }
+        steps.append(CaptionStep(delay: Double(waited) / 10, frame: frame))
+        return steps
     }
 
     private mutating func control(_ c: ARIBString.Control) {
@@ -404,6 +425,7 @@ public struct CaptionScreen: Equatable, Sendable {
         case .underline(let on): underline = on
         case .enclosure(let e): enclosure = e
         case .repeatNext(let n): repeatCount = n
+        case .wait: break // `apply` splits the statement there
         case .csi(let f, let p):
             // Parameters are clamped to the caption plane: the stream is untrusted and an area or
             // cell of millions of dots would make a single statement lay out millions of glyphs.
@@ -492,6 +514,8 @@ public struct CaptionScreen: Equatable, Sendable {
 public struct CaptionDecoder: Sendable {
     public private(set) var languages: [CaptionLanguage] = []
     public private(set) var screen = CaptionScreen()
+    /// The states the last PES went through, in order (empty when it held no statement to show).
+    public private(set) var steps: [CaptionStep] = []
     /// Index into `languages` (0 = first language).
     public var languageIndex = 0 {
         didSet { if oldValue != languageIndex { screen.clear() } }
@@ -504,11 +528,13 @@ public struct CaptionDecoder: Sendable {
     public mutating func reset() {
         languages = []
         screen = CaptionScreen()
+        steps = []
     }
 
-    /// Feeds one caption PES payload. Returns true when the display changed.
+    /// Feeds one caption PES payload. Returns true when the display changed, at any of its `steps`.
     @discardableResult
     public mutating func feed<D: Collection>(_ pesPayload: D) -> Bool where D.Element == UInt8 {
+        steps = []
         guard let group = CaptionDataGroup(pesPayload: pesPayload) else { return false }
         if group.isManagement {
             languages = group.languages
@@ -520,14 +546,29 @@ public struct CaptionDecoder: Sendable {
         let wanted = languages.indices.contains(languageIndex) ? languages[languageIndex].tag + 1 : 1
         guard group.number == wanted else { return false }
         let before = screen.frame
+        var delay = 0.0 // waits so far, over all statement bodies
         for unit in group.units {
             switch unit.parameter {
             case 0x30, 0x31: addDRCS(unit)
-            case 0x20: screen.apply(unit.data)
+            case 0x20:
+                let unitSteps = screen.apply(unit.data)
+                for step in unitSteps { append(CaptionStep(delay: delay + step.delay, frame: step.frame)) }
+                delay += unitSteps.last?.delay ?? 0
             default: break
             }
         }
-        return screen.frame != before
+        return steps.contains { $0.frame != before }
+    }
+
+    private mutating func append(_ step: CaptionStep) {
+        guard let last = steps.last else { steps = [step]; return }
+        if last.frame == step.frame { return }
+        // Without a wait in between only the later state counts; past the limit, keep the final one.
+        if last.delay == step.delay || steps.count >= CaptionScreen.maxSteps {
+            steps[steps.count - 1].frame = step.frame
+        } else {
+            steps.append(step)
+        }
     }
 
     private mutating func addDRCS(_ unit: CaptionDataUnit) {
