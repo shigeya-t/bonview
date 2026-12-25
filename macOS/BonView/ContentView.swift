@@ -85,15 +85,6 @@ struct ContentView: View {
                 }
                 .help("画面サイズ")
                 .fixedSize()
-                // Filled + accent colour when on, outline + dimmed when off (a toolbar Toggle's
-                // pressed state is too subtle to read at a glance).
-                Button { model.showCaptions.toggle() } label: {
-                    Label(model.showCaptions ? "字幕を隠す" : "字幕を表示",
-                          systemImage: model.showCaptions ? "captions.bubble.fill" : "captions.bubble")
-                        .foregroundStyle(model.showCaptions ? Color.accentColor : Color.secondary)
-                }
-                .help((model.showCaptions ? "字幕: オン" : "字幕: オフ")
-                      + (model.selection != nil && !model.hasCaptions ? "（この番組には字幕がありません）" : ""))
                 Button { openWindow(id: "guide") } label: {
                     Label("番組表", systemImage: model.isGrabbingEPG ? "calendar.badge.clock" : "calendar")
                 }
@@ -128,6 +119,7 @@ struct StatusBar: View {
     @Environment(AppModel.self) private var model
 
     var body: some View {
+        @Bindable var model = model
         HStack(spacing: 14) {
             Text(model.currentChannel?.name ?? "—").lineLimit(1)
             if let ev = model.presentEvent {
@@ -136,16 +128,14 @@ struct StatusBar: View {
             }
             Spacer(minLength: 8)
             if model.hasCaptions {
-                Text("字幕")
-                    .font(.caption)
-                    .padding(.horizontal, 4)
-                    .overlay(RoundedRectangle(cornerRadius: 3).stroke(.secondary))
-                    .foregroundStyle(model.showCaptions ? .primary : .secondary)
-                    .help(model.showCaptions ? "字幕あり（表示中）" : "字幕あり（非表示）")
+                Toggle("字幕", isOn: $model.showCaptions)
+                    .toggleStyle(BadgeToggleStyle())
+                    .fixedSize()
+                    .help(model.showCaptions ? "字幕を隠す (⌥⌘C)" : "字幕を表示 (⌥⌘C)")
             }
             AudioSwitches()
             // The figures below change every second: each keeps the width of its widest usual
-            // text, so the caption badge and the audio switches to their left stay put.
+            // text, so the caption button and the audio switches to their left stay put.
             if case .connected = model.state {
                 Label {
                     Text(model.signalText).monospacedDigit().stableWidth("88.88 dB")
@@ -169,6 +159,26 @@ struct StatusBar: View {
         .padding(.horizontal, 10)
         .frame(height: 24)
         .background(.bar)
+    }
+}
+
+/// A small badge that works as an on/off button: filled with the accent colour when on, outline
+/// and dimmed when off (the standard button style's two states are hard to tell apart in an
+/// inactive window).
+private struct BadgeToggleStyle: ToggleStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        let shape = RoundedRectangle(cornerRadius: 4)
+        Button { configuration.isOn.toggle() } label: {
+            configuration.label
+                .font(.caption)
+                .padding(.horizontal, 6)
+                .padding(.vertical, 2)
+                .foregroundStyle(configuration.isOn ? Color.white : Color.secondary)
+                .background(configuration.isOn ? Color.accentColor : Color.clear, in: shape)
+                .overlay(shape.strokeBorder(configuration.isOn ? Color.clear : Color.secondary))
+                .contentShape(shape)
+        }
+        .buttonStyle(.plain)
     }
 }
 
