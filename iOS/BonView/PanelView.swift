@@ -311,7 +311,7 @@ private struct AudioCaptionView: View {
                         ForEach(Array(model.captionLanguages.enumerated()), id: \.offset) { i, l in Text(l.displayName).tag(i) }
                     }
                 }
-                if model.selection != nil && model.selection?.caption == nil {
+                if model.selection != nil && !model.hasCaptions {
                     Text("この番組には字幕がありません").font(.caption).foregroundStyle(.secondary)
                 }
             }

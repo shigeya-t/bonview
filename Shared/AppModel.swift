@@ -159,6 +159,10 @@ final class AppModel {
     /// `status.isScrambled`, updated only when it changes (the picture overlay reads it; reading
     /// `status` there would redraw the whole player view every second).
     private(set) var isScrambled = false
+    /// `status.isReceivingCaptions`, updated only when it changes (the toolbar reads it).
+    private(set) var isReceivingCaptions = false
+    /// The programme on air has captions (not just a caption stream in the PMT).
+    var hasCaptions: Bool { selection?.hasCaptions(in: presentEvent, receiving: isReceivingCaptions) ?? false }
     var videoSize: CGSize = .zero
     /// Caption plane currently on screen.
     var captionFrame = CaptionFrame()
@@ -341,6 +345,7 @@ final class AppModel {
             self.status = s
             if self.isDualMono != s.isDualMono { self.isDualMono = s.isDualMono }
             if self.isScrambled != s.isScrambled { self.isScrambled = s.isScrambled }
+            if self.isReceivingCaptions != s.isReceivingCaptions { self.isReceivingCaptions = s.isReceivingCaptions }
         }
         player.onCaption = { [weak self] in self?.captionFrame = $0 }
         player.onSuperimpose = { [weak self] in self?.superimposeFrame = $0 }

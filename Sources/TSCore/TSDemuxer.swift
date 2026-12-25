@@ -37,6 +37,13 @@ public struct StreamSelection: Equatable, Sendable {
     public var caption: ElementaryStreamInfo? = nil
     /// ARIB superimpose ES (component_tag 0x38 preferred).
     public var superimpose: ElementaryStreamInfo? = nil
+
+    /// Whether the programme on air has captions. The caption ES alone doesn't tell: broadcasters
+    /// keep it in the PMT during programmes without captions. So the programme must be marked [字],
+    /// or caption text must be arriving (`receiving`).
+    public func hasCaptions(in event: EventInfo?, receiving: Bool) -> Bool {
+        caption != nil && (receiving || event?.isCaptioned == true)
+    }
 }
 
 /// Present or following event of any service in the network, from EIT p/f actual (0x4E) or
