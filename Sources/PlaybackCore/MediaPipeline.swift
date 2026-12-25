@@ -20,6 +20,8 @@ public struct PlayerStatus: Sendable, Equatable {
     public var audioCodec = ""
     /// The current audio is 二重音声 (two mono programmes, ADTS AAC only).
     public var isDualMono = false
+    /// Caption text (not just management data or clearing) arrived in the last 30 seconds.
+    public var isReceivingCaptions = false
 
     public init() {}
 }
@@ -83,6 +85,8 @@ public final class MediaPipeline<Presenter: MediaPresenter>: @unchecked Sendable
     private var captions = CaptionDecoder()
     private var superimpose = CaptionDecoder()
     private var captionLanguage = 0
+    /// When the last caption statement with text arrived (monotonic).
+    private var lastCaptionText: TimeInterval?
     /// Decoded caption states waiting for their presentation time.
     private var pendingCaptions = CaptionQueue()
     private var shownCaption = CaptionFrame()
@@ -308,6 +312,7 @@ public final class MediaPipeline<Presenter: MediaPresenter>: @unchecked Sendable
                 let l = captions.languages
                 main { $0.onCaptionLanguages?(l) }
             }
+            if captions.steps.contains(where: { !$0.frame.isEmpty }) { lastCaptionText = monotonicSeconds() }
             enqueueCaption(pes, superimpose: false, captions.steps)
         case .superimpose:
             superimpose.feed(pes.payload)
@@ -365,6 +370,7 @@ public final class MediaPipeline<Presenter: MediaPresenter>: @unchecked Sendable
     private func resetCaptions() {
         captions.reset()
         superimpose.reset()
+        lastCaptionText = nil
         captions.languageIndex = captionLanguage
         pendingCaptions.removeAll()
         main { $0.onCaptionLanguages?([]) }
@@ -416,6 +422,7 @@ public final class MediaPipeline<Presenter: MediaPresenter>: @unchecked Sendable
         status.isScrambled = st.scrambledSelectedPackets - lastScrambledSelected > 0
         lastScrambledSelected = st.scrambledSelectedPackets
         status.bufferedSeconds = presenter.bufferedSeconds
+        status.isReceivingCaptions = lastCaptionText.map { now - $0 < 30 } ?? false
         bytesWindow = 0
         windowStart = now
         let s = status

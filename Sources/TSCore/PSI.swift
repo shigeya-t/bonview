@@ -310,6 +310,9 @@ public struct EventInfo: Equatable, Sendable, Codable {
         return s.addingTimeInterval(d)
     }
 
+    /// The broadcaster marked the programme as captioned: [字] in the title, sometimes only in the text.
+    public var isCaptioned: Bool { title.contains("[字]") || text.contains("[字]") }
+
     // Older stores have no `extended` / `genre` / `audioComponents`.
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)

@@ -144,6 +144,21 @@ enum CaptionBuilder {
         #expect(shown)
         #expect(dec.screen.lines == ["字幕"])
     }
+
+    @Test func captionStreamAloneIsNotACaptionedProgramme() {
+        func event(_ title: String, _ text: String = "") -> EventInfo {
+            EventInfo(serviceID: 1024, eventID: 1, start: nil, duration: nil, title: title, text: text)
+        }
+        let es = ElementaryStreamInfo(streamType: 0x06, pid: 0x130, componentTag: 0x30)
+        var sel = StreamSelection(serviceID: 1024, video: nil, audio: nil, audioStreams: [], caption: es)
+        #expect(!sel.hasCaptions(in: nil, receiving: false))
+        #expect(!sel.hasCaptions(in: event("情報番組"), receiving: false))
+        #expect(sel.hasCaptions(in: event("ドラマ[字][デ]"), receiving: false))
+        #expect(sel.hasCaptions(in: event("ドラマ", "[字]あらすじ"), receiving: false))
+        #expect(sel.hasCaptions(in: event("情報番組"), receiving: true)) // not marked, but captions arrive
+        sel.caption = nil
+        #expect(!sel.hasCaptions(in: event("ドラマ[字]"), receiving: false))
+    }
 }
 
 @Suite struct CaptionLayoutTests {

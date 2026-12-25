@@ -93,7 +93,7 @@ struct ContentView: View {
                         .foregroundStyle(model.showCaptions ? Color.accentColor : Color.secondary)
                 }
                 .help((model.showCaptions ? "字幕: オン" : "字幕: オフ")
-                      + (model.selection?.caption == nil ? "（この番組には字幕がありません）" : ""))
+                      + (model.selection != nil && !model.hasCaptions ? "（この番組には字幕がありません）" : ""))
                 Button { openWindow(id: "guide") } label: {
                     Label("番組表", systemImage: model.isGrabbingEPG ? "calendar.badge.clock" : "calendar")
                 }
@@ -135,7 +135,7 @@ struct StatusBar: View {
                     .layoutPriority(-1) // give way to the audio switches
             }
             Spacer(minLength: 8)
-            if model.selection?.caption != nil {
+            if model.hasCaptions {
                 Text("字幕")
                     .font(.caption)
                     .padding(.horizontal, 4)

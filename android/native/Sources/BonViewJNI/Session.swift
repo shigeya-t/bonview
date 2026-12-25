@@ -100,7 +100,7 @@ struct SessionState: Encodable {
     var signal: Float = 0
     /// Grows when the caption or superimpose plane changed: fetch `captionsJSON` again.
     var captionVersion = 0
-    /// The selected service has a caption stream.
+    /// The programme on air has captions (not just a caption stream in the PMT).
     var hasCaptions = false
     /// Caption languages (ISO 639-2 codes) from the management data.
     var captionLanguages: [String] = []
@@ -163,9 +163,10 @@ final class Session: @unchecked Sendable {
     private var latestTune = 0
     /// Last service watched per channel ("space-channel"), for this session's life.
     private var lastServices: [String: UInt16] = [:]
-    /// What the audio labels are made from (changed inside `update`, so under `lock`).
+    /// What the audio labels and `hasCaptions` are made from (changed inside `update`, so under `lock`).
     private var selection: StreamSelection?
     private var presentEvent: EventInfo?
+    private var receivingCaptions = false
 
     let router = TSRouter()
     /// Programme guide data from the stream being watched.
@@ -204,10 +205,10 @@ final class Session: @unchecked Sendable {
             self.update { s in
                 s.selectedService = sel?.serviceID
                 s.audioCount = sel?.audioStreams.count ?? 0
-                s.hasCaptions = sel?.caption != nil
                 if let sel, let ch = s.current { self.lastServices["\(ch.space)-\(ch.index)"] = sel.serviceID }
                 self.selection = sel
                 self.updateAudioLabels(&s)
+                self.updateHasCaptions(&s)
             }
         }
         player.onEventChanged = { [weak self] present, following in
@@ -217,10 +218,14 @@ final class Session: @unchecked Sendable {
                 s.following = following.map(Self.event)
                 self.presentEvent = present
                 self.updateAudioLabels(&s)
+                self.updateHasCaptions(&s)
             }
         }
         player.onStatus = { [weak self] st in
-            self?.update { s in
+            guard let self else { return }
+            self.update { s in
+                self.receivingCaptions = st.isReceivingCaptions
+                self.updateHasCaptions(&s)
                 s.status = .init(bitrateMbps: st.bitrateMbps, errorPackets: st.errorPackets, continuityErrors: st.continuityErrors,
                                  scrambled: st.isScrambled, bufferedSeconds: st.bufferedSeconds, videoCodec: st.videoCodec,
                                  audioCodec: st.audioCodec, dualMono: st.isDualMono, packets: st.packets,
@@ -256,6 +261,11 @@ final class Session: @unchecked Sendable {
     private static func event(_ e: EventInfo) -> SessionState.Event {
         .init(id: e.eventID, title: e.title, text: e.text, start: e.start?.timeIntervalSince1970, duration: e.duration,
               genre: e.genre, extended: e.extended.map { .init(heading: $0.heading, text: $0.text) })
+    }
+
+    /// Called inside `update`.
+    private func updateHasCaptions(_ s: inout SessionState) {
+        s.hasCaptions = selection?.hasCaptions(in: presentEvent, receiving: receivingCaptions) ?? false
     }
 
     /// Called inside `update`.
