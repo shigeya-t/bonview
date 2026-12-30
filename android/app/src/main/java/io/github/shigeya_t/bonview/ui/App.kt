@@ -7,10 +7,12 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -22,6 +24,8 @@ import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
 import io.github.shigeya_t.bonview.Ads
 import io.github.shigeya_t.bonview.BannerAd
 import io.github.shigeya_t.bonview.PlayerModel
@@ -50,6 +54,15 @@ fun App(
   onPictureInPicture: (() -> Unit)?,
   onVideoBounds: (Rect) -> Unit,
 ) {
+  val context = LocalContext.current
+  val tv = remember { context.isTelevision }
+  if (tv) {
+    // Always dark: a TV is watched in a dim room.
+    MaterialTheme(colorScheme = darkColorScheme()) {
+      CompositionLocalProvider(LocalTv provides true) { TvFocusStyle { Box(Modifier.fillMaxSize().tvBack()) { TvApp(model, ads, onRequestLocalNetwork) } } }
+    }
+    return
+  }
   MaterialTheme(colorScheme = if (isSystemInDarkTheme()) darkColorScheme() else lightColorScheme()) {
     var screen by remember { mutableStateOf<Screen>(Screen.Player) }
     val saved = rememberSaveableStateHolder()
@@ -80,51 +93,81 @@ fun App(
           onLockedFullScreen = { lockedFullScreen = it },
           banner = { BannerAd(ads) },
         )
-        Screen.Settings -> {
-          BackHandler { screen = Screen.Player }
-          SettingsScreen(
-            model,
-            ads,
-            onBack = { screen = Screen.Player },
-            onEdit = { screen = Screen.EditServer(it, isNew = false) },
-            onImported = { screen = Screen.EditServer(it, isNew = true) },
-            onAdd = { screen = Screen.EditServer(ServerProfile(), isNew = true) },
-            onScan = { screen = Screen.Scan },
-            onEditChannels = { screen = Screen.EditChannels },
-            onLicenses = { screen = Screen.Licenses },
-          )
-        }
-        Screen.Licenses -> {
-          BackHandler { screen = Screen.Settings }
-          LicensesScreen(onBack = { screen = Screen.Settings })
-        }
-        Screen.Scan -> {
-          val back = {
-            if (model.state.value.scan?.running == true) model.cancelScan()
-            screen = Screen.Player
-          }
-          BackHandler { back() }
-          ScanScreen(model, onBack = back)
-        }
-        Screen.EditChannels -> {
-          BackHandler { screen = Screen.Settings }
-          ChannelEditScreen(model, onBack = { screen = Screen.Settings })
-        }
-        Screen.Guide -> {
-          BackHandler { screen = Screen.Player }
-          GuideScreen(model, onBack = { screen = Screen.Player }, onWatch = { screen = Screen.Player })
-        }
-        is Screen.EditServer -> {
-          val back = { screen = if (model.profiles.value.isEmpty()) Screen.Player else Screen.Settings }
-          BackHandler { back() }
-          ServerEditor(
-            s.profile, s.isNew,
-            onCancel = back,
-            onSave = { model.saveProfile(it); screen = Screen.Settings },
-            onDelete = { model.deleteProfile(it.id); screen = Screen.Settings },
-          )
-        }
+        else -> OtherScreen(s, model, ads) { screen = it }
       }
+    }
+  }
+}
+
+/** On a TV: the player for a remote control, and the other screens within what every TV shows of the picture. */
+@Composable
+private fun TvApp(model: PlayerModel, ads: Ads, onRequestLocalNetwork: () -> Unit) {
+  var screen by remember { mutableStateOf<Screen>(Screen.Player) }
+  when (val s = screen) {
+    Screen.Player -> TvPlayerScreen(
+      model,
+      onSettings = { screen = Screen.Settings },
+      onAddServer = { screen = Screen.EditServer(ServerProfile(), isNew = true) },
+      onRequestLocalNetwork = onRequestLocalNetwork,
+      onGuide = { screen = Screen.Guide },
+      onScan = { screen = Screen.Scan },
+    )
+    else -> Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface).padding(horizontal = 32.dp, vertical = 16.dp)) {
+      OtherScreen(s, model, ads) { screen = it }
+    }
+  }
+}
+
+/** Every screen but the player. */
+@Composable
+private fun OtherScreen(screen: Screen, model: PlayerModel, ads: Ads, open: (Screen) -> Unit) {
+  val tv = LocalTv.current
+  when (screen) {
+    Screen.Player -> {}
+    Screen.Settings -> {
+      BackHandler { open(Screen.Player) }
+      SettingsScreen(
+        model,
+        ads,
+        onBack = { open(Screen.Player) },
+        onEdit = { open(Screen.EditServer(it, isNew = false)) },
+        onImported = { open(Screen.EditServer(it, isNew = true)) },
+        onAdd = { open(Screen.EditServer(ServerProfile(), isNew = true)) },
+        onScan = { open(Screen.Scan) },
+        onEditChannels = { open(Screen.EditChannels) },
+        onLicenses = { open(Screen.Licenses) },
+      )
+    }
+    Screen.Licenses -> {
+      BackHandler { open(Screen.Settings) }
+      LicensesScreen(onBack = { open(Screen.Settings) })
+    }
+    Screen.Scan -> {
+      val back = {
+        if (model.state.value.scan?.running == true) model.cancelScan()
+        open(Screen.Player)
+      }
+      BackHandler { back() }
+      ScanScreen(model, onBack = back)
+    }
+    Screen.EditChannels -> {
+      BackHandler { open(Screen.Settings) }
+      ChannelEditScreen(model, onBack = { open(Screen.Settings) })
+    }
+    Screen.Guide -> {
+      BackHandler { open(Screen.Player) }
+      GuideScreen(model, onBack = { open(Screen.Player) }, onWatch = { open(Screen.Player) })
+    }
+    is Screen.EditServer -> {
+      val back = { open(if (model.profiles.value.isEmpty()) Screen.Player else Screen.Settings) }
+      BackHandler { back() }
+      ServerEditor(
+        screen.profile, screen.isNew,
+        onCancel = back,
+        // A TV goes straight to the picture, which offers the channel scan next.
+        onSave = { model.saveProfile(it); open(if (tv && screen.isNew) Screen.Player else Screen.Settings) },
+        onDelete = { model.deleteProfile(it.id); open(Screen.Settings) },
+      )
     }
   }
 }

@@ -1,6 +1,7 @@
 package io.github.shigeya_t.bonview.ui
 
 import android.content.Context
+import android.content.Intent
 import android.net.Uri
 import android.provider.OpenableColumns
 import android.widget.Toast
@@ -17,10 +18,10 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
-import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.FileOpen
@@ -28,13 +29,15 @@ import androidx.compose.material.icons.filled.Movie
 import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material.icons.filled.Save
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Switch
@@ -62,9 +65,6 @@ import io.github.shigeya_t.bonview.PlayerModel
 import io.github.shigeya_t.bonview.ServerProfile
 import io.github.shigeya_t.bonview.SessionState
 import io.github.shigeya_t.bonview.SettingsBackup
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import java.io.ByteArrayOutputStream
 import java.nio.ByteBuffer
 import java.nio.charset.Charset
@@ -72,6 +72,9 @@ import java.nio.charset.CodingErrorAction
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -183,43 +186,53 @@ fun SettingsScreen(
       confirmButton = { TextButton(onClick = { fileError = null }) { Text("OK") } },
     )
   }
+  val tv = LocalTv.current
+  // Most TVs have nothing to pick a file with.
+  val canPickFiles = remember { !tv || canPickFiles(context) }
+  val first = Modifier.initialFocus()
   Scaffold(
     topBar = {
       TopAppBar(
         title = { Text("設定") },
-        navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "戻る") } },
+        navigationIcon = { BackButton(onBack) },
       )
     },
   ) { padding ->
     Column(Modifier.padding(padding).fillMaxSize().verticalScroll(rememberScrollState())) {
       SectionHeader("BonDriver サーバー")
       for (p in profiles) {
-        Row(
-          Modifier.fillMaxWidth().clickable { model.selectProfile(p.id) }.padding(horizontal = 8.dp),
-          verticalAlignment = Alignment.CenterVertically,
-        ) {
-          RadioButton(selected = p.id == currentId, onClick = { model.selectProfile(p.id) })
-          Column(Modifier.weight(1f).padding(vertical = 8.dp)) {
-            Text(p.displayName)
-            Text(
-              "${p.address}:${p.port}  ${p.bonDriver}",
-              style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            if (p.id == currentId && connected) {
-              Text("接続中", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+        // The edit button beside the row, not in it, where a remote control could not reach it.
+        Row(Modifier.padding(end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+          Row(
+            Modifier.weight(1f)
+              .then(if (p.id == (currentId ?: profiles.first().id)) first else Modifier)
+              .selectable(selected = p.id == currentId, role = Role.RadioButton) { model.selectProfile(p.id) }
+              .padding(start = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+          ) {
+            RadioButton(selected = p.id == currentId, onClick = null, modifier = Modifier.padding(12.dp))
+            Column(Modifier.weight(1f).padding(vertical = 8.dp)) {
+              Text(p.displayName)
+              Text(
+                "${p.address}:${p.port}  ${p.bonDriver}",
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+              )
+              if (p.id == currentId && connected) {
+                Text("接続中", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+              }
             }
           }
-          IconButton(onClick = { onEdit(p) }) { Icon(Icons.Filled.Edit, contentDescription = "編集") }
+          IconButton(onClick = { onEdit(p) }, modifier = Modifier.tvFocusFrame(CircleShape)) { Icon(Icons.Filled.Edit, contentDescription = "編集") }
         }
       }
       Row(
-        Modifier.fillMaxWidth().clickable(onClick = onAdd).padding(horizontal = 20.dp, vertical = 14.dp),
+        (if (profiles.isEmpty()) first else Modifier).fillMaxWidth().clickable(onClick = onAdd).padding(horizontal = 20.dp, vertical = 14.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
       ) {
         Icon(Icons.Filled.Add, contentDescription = null)
         Text("サーバーを追加")
       }
-      Row(
+      if (canPickFiles) Row(
         Modifier.fillMaxWidth().clickable { importer.launch(arrayOf("*/*")) }.padding(horizontal = 20.dp, vertical = 14.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
       ) {
@@ -232,7 +245,7 @@ fun SettingsScreen(
           )
         }
       }
-      if (profiles.isNotEmpty()) {
+      if (canPickFiles && profiles.isNotEmpty()) {
         Row(
           Modifier.fillMaxWidth()
             .clickable {
@@ -265,7 +278,7 @@ fun SettingsScreen(
         HorizontalDivider()
         SectionHeader("番組表")
         Row(
-          Modifier.fillMaxWidth().clickable { model.setEpgAutoGrab(!autoGrab) }.padding(horizontal = 16.dp, vertical = 8.dp),
+          Modifier.fillMaxWidth().toggleable(autoGrab, role = Role.Switch, onValueChange = model::setEpgAutoGrab).padding(horizontal = 16.dp, vertical = 8.dp),
           verticalAlignment = Alignment.CenterVertically,
         ) {
           Column(Modifier.weight(1f)) {
@@ -275,14 +288,16 @@ fun SettingsScreen(
               style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
           }
-          Switch(checked = autoGrab, onCheckedChange = model::setEpgAutoGrab)
+          Switch(checked = autoGrab, onCheckedChange = null)
         }
         GuideGrabStatus(model, Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
         SettingsRow("番組表を消去", null, enabled = true, onClick = model::clearEpg)
       }
-      HorizontalDivider()
-      SectionHeader("ファイル")
-      Row(
+      if (canPickFiles) {
+        HorizontalDivider()
+        SectionHeader("ファイル")
+      }
+      if (canPickFiles) Row(
         Modifier.fillMaxWidth().clickable { tsPicker.launch(arrayOf("*/*")) }.padding(horizontal = 20.dp, vertical = 14.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
       ) {
@@ -297,8 +312,9 @@ fun SettingsScreen(
       }
       HorizontalDivider()
       SectionHeader("再生")
-      Row(
-        Modifier.fillMaxWidth().clickable { model.setBackgroundPlayback(!backgroundPlayback) }
+      // A TV stops when the app is left.
+      if (!tv) Row(
+        Modifier.fillMaxWidth().toggleable(backgroundPlayback, role = Role.Switch, onValueChange = model::setBackgroundPlayback)
           .padding(horizontal = 16.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
       ) {
@@ -309,7 +325,7 @@ fun SettingsScreen(
             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
           )
         }
-        Switch(checked = backgroundPlayback, onCheckedChange = model::setBackgroundPlayback)
+        Switch(checked = backgroundPlayback, onCheckedChange = null)
       }
       Text(
         "インターレース解除",
@@ -380,11 +396,13 @@ fun ServerEditor(
   var portText by remember { mutableStateOf(initial.port.toString()) }
   val port = portText.toIntOrNull()?.takeIf { it in 1..65535 }
   val valid = p.address.isNotBlank() && port != null
+  val tv = LocalTv.current
+  val first = Modifier.initialFocus()
   Scaffold(
     topBar = {
       TopAppBar(
         title = { Text(if (isNew) "サーバーを追加" else "サーバーを編集") },
-        navigationIcon = { IconButton(onClick = onCancel) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "戻る") } },
+        navigationIcon = { BackButton(onCancel) },
         actions = { TextButton(onClick = { onSave(p.copy(port = port ?: p.port)) }, enabled = valid) { Text("保存") } },
       )
     },
@@ -393,11 +411,12 @@ fun ServerEditor(
       Modifier.padding(padding).fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
       verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-      OutlinedTextField(p.name, { p = p.copy(name = it) }, label = { Text("表示名") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+      FormField(p.name, { p = p.copy(name = it) }, "表示名")
       Text("接続方式", style = MaterialTheme.typography.labelLarge)
       FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         for (kind in ServerProfile.Kind.entries) {
           FilterChip(
+            modifier = (if (kind == p.kind) first else Modifier).tvFocusFrame(FilterChipDefaults.shape),
             selected = p.kind == kind,
             onClick = {
               if (p.kind != kind) {
@@ -410,39 +429,35 @@ fun ServerEditor(
           )
         }
       }
-      OutlinedTextField(
-        p.address, { p = p.copy(address = it) }, label = { Text("アドレス") }, singleLine = true,
-        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri), modifier = Modifier.fillMaxWidth(),
-      )
-      OutlinedTextField(
-        portText, { portText = it.filter(Char::isDigit).take(5) }, label = { Text("ポート") }, singleLine = true,
-        isError = port == null, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.fillMaxWidth(),
+      FormField(p.address, { p = p.copy(address = it) }, "アドレス", keyboardType = KeyboardType.Uri)
+      FormField(
+        portText, { portText = it.filter(Char::isDigit).take(5) }, "ポート", isError = port == null, keyboardType = KeyboardType.Number,
       )
       when (p.kind) {
         ServerProfile.Kind.PROXY -> {
-          OutlinedTextField(
-            p.bonDriver, { p = p.copy(bonDriver = it) }, label = { Text("BonDriver") },
-            placeholder = { Text("BonDriver_PT3-T.dll / ProxyExのグループ名") }, singleLine = true, modifier = Modifier.fillMaxWidth(),
-          )
+          FormField(p.bonDriver, { p = p.copy(bonDriver = it) }, "BonDriver", placeholder = "BonDriver_PT3-T.dll / ProxyExのグループ名")
           Text("チャンネルロック", style = MaterialTheme.typography.labelLarge)
           FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             val locks = listOf(0 to "なし (0)", 1 to "1", 2 to "2", 3 to "3", 255 to "占有 (255)")
             // Any other value (from an .ini) is listed too, so it stays visible and selected.
             val all = if (locks.any { it.first == p.channelLock }) locks else locks + (p.channelLock to "${p.channelLock}")
             for ((value, label) in all) {
-              FilterChip(selected = p.channelLock == value, onClick = { p = p.copy(channelLock = value) }, label = { Text(label) })
+              FilterChip(
+                selected = p.channelLock == value, onClick = { p = p.copy(channelLock = value) }, label = { Text(label) },
+                modifier = Modifier.tvFocusFrame(FilterChipDefaults.shape),
+              )
             }
           }
-          Row(verticalAlignment = Alignment.CenterVertically) {
+          Row(
+            Modifier.fillMaxWidth().toggleable(p.requestB25, role = Role.Switch) { p = p.copy(requestB25 = it) }.padding(vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+          ) {
             Text("サーバーにスクランブル解除を要求 (B25)", Modifier.weight(1f))
-            Switch(checked = p.requestB25, onCheckedChange = { p = p.copy(requestB25 = it) })
+            Switch(checked = p.requestB25, onCheckedChange = null)
           }
         }
         ServerProfile.Kind.TUNNEL -> {
-          OutlinedTextField(
-            p.bonDriver, { p = p.copy(bonDriver = it) }, label = { Text("接続先BonDriver (ORIGIN)") },
-            placeholder = { Text("PT3-T") }, singleLine = true, modifier = Modifier.fillMaxWidth(),
-          )
+          FormField(p.bonDriver, { p = p.copy(bonDriver = it) }, "接続先BonDriver (ORIGIN)", placeholder = "PT3-T")
           Text(
             "ORIGIN はサーバー側の BonDriver_*.dll の * 部分です（BonDriverTunnel.exe と同じフォルダに置いたもの）。BonDriverLocalProxy と多段接続する場合は Proxy0_PT3-T のように指定します。チャンネルロックはありません。",
             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -453,6 +468,8 @@ fun ServerEditor(
       if (p.kind == ServerProfile.Kind.TUNNEL) {
         SecondsStepper("送受信タイムアウト", p.sendRecvTimeout) { p = p.copy(sendRecvTimeout = it) }
       }
+      // Where a remote control gets to after the last field, too.
+      if (tv) Button(onClick = { onSave(p.copy(port = port ?: p.port)) }, enabled = valid, modifier = Modifier.tvFocusFrame(ButtonDefaults.shape)) { Text("保存") }
       if (!isNew) {
         TextButton(onClick = { onDelete(initial) }) { Text("このサーバーを削除", color = MaterialTheme.colorScheme.error) }
       }
@@ -472,6 +489,13 @@ private fun SecondsStepper(label: String, value: Int, onChange: (Int) -> Unit) {
       Icon(Icons.Filled.Add, contentDescription = "$label を長く")
     }
   }
+}
+
+/** Something can pick a document; TVs answer with a stub that only says that nothing can. */
+private fun canPickFiles(context: Context): Boolean {
+  val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*")
+  val activity = intent.resolveActivity(context.packageManager) ?: return false
+  return "stub" !in activity.packageName && "Stub" !in activity.className
 }
 
 /** The text and name of a picked settings file. Windows .ini files are usually Shift_JIS; BonView's own are UTF-8. */

@@ -84,8 +84,9 @@ fun PlayerPanel(
 // MARK: - Programme
 
 @Composable
-private fun ProgramTab(state: SessionState, modifier: Modifier) {
-  Column(modifier.verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+internal fun ProgramTab(state: SessionState, modifier: Modifier) {
+  val scroll = rememberScrollState()
+  Column(modifier.tvScroll(scroll).verticalScroll(scroll).padding(16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
     if (state.present == null && state.following == null) {
       Text("番組情報はまだありません", color = MaterialTheme.colorScheme.onSurfaceVariant)
       return@Column
@@ -204,10 +205,11 @@ private fun RadioRow(label: String, selected: Boolean, enabled: Boolean, onClick
 // MARK: - Info
 
 @Composable
-private fun InfoTab(state: SessionState, model: PlayerModel, modifier: Modifier) {
+internal fun InfoTab(state: SessionState, model: PlayerModel, modifier: Modifier) {
   val profile = model.currentProfile
   val st = state.status
-  Column(modifier.verticalScroll(rememberScrollState()).padding(bottom = 8.dp)) {
+  val scroll = rememberScrollState()
+  Column(modifier.tvScroll(scroll).verticalScroll(scroll).padding(bottom = 8.dp)) {
     PanelHeader("チューナー")
     InfoRow("方式", profile?.kind?.label ?: "—")
     InfoRow("BonDriver", profile?.bonDriver?.ifBlank { null } ?: state.tunerName.ifBlank { "—" })

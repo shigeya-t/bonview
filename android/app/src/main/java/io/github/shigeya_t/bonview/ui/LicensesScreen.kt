@@ -13,12 +13,8 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
@@ -78,9 +74,7 @@ fun LicensesScreen(onBack: () -> Unit) {
       TopAppBar(
         title = { Text(item?.title ?: "ライセンス", maxLines = 1) },
         navigationIcon = {
-          IconButton(onClick = { if (item != null) open = null else onBack() }) {
-            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "戻る")
-          }
+          BackButton(onBack = { if (item != null) open = null else onBack() })
         },
       )
     },
@@ -88,10 +82,11 @@ fun LicensesScreen(onBack: () -> Unit) {
     if (item != null) {
       LicenseText(item, Modifier.padding(padding))
     } else {
+      val first = Modifier.initialFocus()
       LazyColumn(Modifier.padding(padding).fillMaxSize()) {
         items(items, key = { it.title }) { i ->
           Column(
-            Modifier.fillMaxWidth()
+            (if (i === items.first()) first else Modifier).fillMaxWidth()
               .clickable(enabled = i.files.isNotEmpty()) { open = i.title }
               .padding(horizontal = 16.dp, vertical = 12.dp),
           ) {
@@ -113,8 +108,9 @@ private fun LicenseText(item: LicenseItem, modifier: Modifier) {
       runCatching { assets.open("licenses/$f").bufferedReader().use { it.readText() } }.getOrDefault("（$f が見つかりません）")
     }
   }
+  val scroll = rememberScrollState()
   SelectionContainer(modifier.fillMaxSize()) {
-    Column(Modifier.verticalScroll(rememberScrollState()).padding(16.dp)) {
+    Column(Modifier.tvScroll(scroll).verticalScroll(scroll).padding(16.dp)) {
       Text(item.note, style = MaterialTheme.typography.bodyMedium)
       for (t in texts) {
         Spacer(Modifier.height(16.dp))

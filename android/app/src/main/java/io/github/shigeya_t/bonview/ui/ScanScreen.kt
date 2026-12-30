@@ -1,6 +1,5 @@
 package io.github.shigeya_t.bonview.ui
 
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -9,14 +8,12 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -31,6 +28,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.github.shigeya_t.bonview.PlayerModel
@@ -58,9 +56,7 @@ fun ScanScreen(model: PlayerModel, onBack: () -> Unit) {
       TopAppBar(
         title = { Text("チャンネルスキャン") },
         navigationIcon = {
-          IconButton(onClick = { if (running) model.cancelScan(); onBack() }) {
-            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "戻る")
-          }
+          BackButton(onBack = { if (running) model.cancelScan(); onBack() })
         },
       )
     },
@@ -76,11 +72,13 @@ fun ScanScreen(model: PlayerModel, onBack: () -> Unit) {
           items(state.spaces.filter { it.channels.isNotEmpty() }, key = { it.index }) { space ->
             val on = space.index in selected
             Row(
-              Modifier.fillMaxWidth().clickable { selected = if (on) selected - space.index else selected + space.index }
+              Modifier.fillMaxWidth()
+                .toggleable(on, role = Role.Checkbox) { selected = if (it) selected + space.index else selected - space.index }
                 .padding(horizontal = 8.dp),
               verticalAlignment = Alignment.CenterVertically,
             ) {
-              Checkbox(checked = on, onCheckedChange = { selected = if (it) selected + space.index else selected - space.index })
+              // The row toggles it: one stop for a remote control or a screen reader.
+              Checkbox(checked = on, onCheckedChange = null, modifier = Modifier.padding(12.dp))
               Text(space.name, Modifier.weight(1f))
               val n = previous.count { it.space == space.index }
               Text(
@@ -97,7 +95,7 @@ fun ScanScreen(model: PlayerModel, onBack: () -> Unit) {
             model.startScan(selected)
           },
           enabled = selected.isNotEmpty() && state.connection == Connection.CONNECTED,
-          modifier = Modifier.fillMaxWidth().padding(16.dp),
+          modifier = Modifier.fillMaxWidth().padding(16.dp).then(Modifier.initialFocus()).tvFocusFrame(ButtonDefaults.shape),
         ) { Text("スキャン開始") }
         return@Column
       }
@@ -139,9 +137,9 @@ fun ScanScreen(model: PlayerModel, onBack: () -> Unit) {
         }
       }
       if (running) {
-        OutlinedButton(onClick = model::cancelScan, modifier = Modifier.fillMaxWidth().padding(16.dp)) { Text("中止") }
+        OutlinedButton(onClick = model::cancelScan, modifier = Modifier.fillMaxWidth().padding(16.dp).then(Modifier.initialFocus()).tvFocusFrame(ButtonDefaults.shape)) { Text("中止") }
       } else {
-        Button(onClick = onBack, modifier = Modifier.fillMaxWidth().padding(16.dp)) { Text("完了") }
+        Button(onClick = onBack, modifier = Modifier.fillMaxWidth().padding(16.dp).then(Modifier.initialFocus()).tvFocusFrame(ButtonDefaults.shape)) { Text("完了") }
       }
     }
   }

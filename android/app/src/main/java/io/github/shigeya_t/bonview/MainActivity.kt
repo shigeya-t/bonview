@@ -20,6 +20,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.lifecycle.lifecycleScope
 import io.github.shigeya_t.bonview.SessionState.Connection
 import io.github.shigeya_t.bonview.ui.App
+import io.github.shigeya_t.bonview.ui.isTelevision
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -32,7 +33,9 @@ class MainActivity : ComponentActivity() {
   private var started = false
   private var askedThisLaunch = false
 
-  private val pipSupported by lazy { packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE) }
+  /** Android TV: no ads (AdMob has none for TVs), and leaving the app stops it: no PiP, no background playback. */
+  private val tv by lazy { isTelevision }
+  private val pipSupported by lazy { !tv && packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE) }
   private val inPictureInPicture = mutableStateOf(false)
   /** Where the picture is in the window: the PiP window grows out of it. */
   private val videoBounds = MutableStateFlow<Rect?>(null)
@@ -86,7 +89,7 @@ class MainActivity : ComponentActivity() {
       askLocalNetwork()
     }
     // Consent (and Google's form where needed), then the ads SDK; not over a PiP window.
-    if (!isInPictureInPictureMode) lifecycleScope.launch { ads.gatherConsent(this@MainActivity) }
+    if (!tv && !isInPictureInPictureMode) lifecycleScope.launch { ads.gatherConsent(this@MainActivity) }
   }
 
   override fun onResume() {
@@ -99,7 +102,7 @@ class MainActivity : ComponentActivity() {
     super.onPause()
     // The app may be on its way to the background (or into a PiP window, or the screen turns off).
     // A foreground service can only be started while the activity is still visible: now.
-    if (!isChangingConfigurations && model.backgroundPlayback.value) model.controls.startService()
+    if (!tv && !isChangingConfigurations && model.backgroundPlayback.value) model.controls.startService()
   }
 
   override fun onStop() {
@@ -109,7 +112,7 @@ class MainActivity : ComponentActivity() {
     if (isChangingConfigurations) return
     // Stopped while in PiP with the screen on: the user closed the PiP window, which stops playback.
     val pipClosed = isInPictureInPictureMode && getSystemService(PowerManager::class.java).isInteractive
-    model.leave(keepPlaying = model.backgroundPlayback.value && !pipClosed)
+    model.leave(keepPlaying = !tv && model.backgroundPlayback.value && !pipClosed)
   }
 
   /** Android 8–11 have no automatic PiP: enter it when the user leaves (home, recent apps). */

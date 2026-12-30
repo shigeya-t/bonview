@@ -21,7 +21,7 @@ iOS の申請は [app-store-review.md](app-store-review.md)、審査用のデモ
 - [x] リリース署名はアップロード鍵（`android/local.properties` の `signing.*`、コミットしない）。アプリの署名鍵は Play アプリ署名（Play App Signing）に任せる。
   **アップロード鍵（`.jks`）とパスワードは別の場所にもバックアップする**（なくした場合は Play Console からアップロード鍵のリセットを申請できますが、数日かかります）。
 - [x] 本番の AdMob ID（`admob.appId` / `admob.bannerUnitId`）を `android/local.properties` に記入済み。デバッグビルドは常にテスト ID。
-- [ ] **Android TV にはまだ申し込まない**（設定 > 詳細設定 > フォーム ファクタ）。マニフェストは TV に対応済み（`LEANBACK_LAUNCHER`、バナー）だが、リモコンで操作できる画面がない。
+- [ ] **Android TV にはまだ申し込まない**（設定 > 詳細設定 > フォーム ファクタ）。マニフェスト（`LEANBACK_LAUNCHER`、バナー）とリモコン用の画面は対応済み。申し込む前に、TV の実機での確認と、32 ビット（armeabi-v7a）をリリースに含めることが必要。
   申し込まない限り TV には公開されず、スマートフォン・タブレット版の更新はこれまでどおり出せる。
 - [ ] バージョン：`versionName` / `versionCode` は `macOS/Resources/Info.plist` から取る（Apple 版と同じ番号）。
   Play では同じ `versionCode` を二度アップロードできないので、Play に出し直すときはビルド番号を上げる（AGENTS.md の Conventions）。
