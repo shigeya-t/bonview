@@ -195,6 +195,13 @@ import Testing
         #expect(AribTime.duration(bcd: [0x01, 0x60, 0x00]) == nil)
     }
 
+    /// Past 2038-01-19 the seconds since 1970 no longer fit a 32-bit Int (armeabi-v7a).
+    @Test func datesPast2038DoNotTrap() throws {
+        let last = try #require(AribTime.date(mjdBCD: [0xFF, 0xFF, 0x12, 0x00, 0x00])) // 2038-04-22 12:00 JST
+        #expect(last.timeIntervalSince1970 == Double(65535 - 40587) * 86_400 + 3 * 3600)
+        #expect(EITScheduleProgress.segment(at: last) == 4)
+    }
+
     @Test func malformedControlSequencesDoNotSwallowText() {
         let ascii: [UInt8] = [0x1B, 0x28, 0x4A] + Array("ABC".utf8)
         // A lone macro end (0x95 0x4F).

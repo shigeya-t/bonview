@@ -9,10 +9,10 @@ import TSCore
 
 public struct PlayerStatus: Sendable, Equatable {
     public var bitrateMbps: Double = 0
-    public var packets = 0
-    public var errorPackets = 0
-    public var continuityErrors = 0
-    public var scrambledPackets = 0
+    public var packets: Int64 = 0
+    public var errorPackets: Int64 = 0
+    public var continuityErrors: Int64 = 0
+    public var scrambledPackets: Int64 = 0
     /// The selected service's video/audio was scrambled during the last second.
     public var isScrambled = false
     public var bufferedSeconds: Double = 0
@@ -79,7 +79,7 @@ public final class MediaPipeline<Presenter: MediaPresenter>: @unchecked Sendable
     private var status = PlayerStatus()
     private var bytesWindow = 0
     private var windowStart = monotonicSeconds() // monotonic: a wall-clock change must not stall the status
-    private var lastScrambledSelected = 0
+    private var lastScrambledSelected: Int64 = 0
     private var pendingBytes = 0
     private let pendingLock = Lock()
     private var captions = CaptionDecoder()

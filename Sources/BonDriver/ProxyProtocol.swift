@@ -120,7 +120,7 @@ public struct ProxyPacket: Sendable, Equatable {
     /// GetTsStream payload: `[size][signal level float bits][TS bytes]`.
     public var tsPayload: (signal: Float, data: Data)? {
         guard body.count >= 8, let size = body.readBE32(at: 0), let bits = body.readBE32(at: 4),
-              Int(size) == body.count - 8 else { return nil }
+              size == body.count - 8 else { return nil }
         return (Float(bitPattern: bits), body.subdata(in: (body.startIndex + 8)..<body.endIndex))
     }
 

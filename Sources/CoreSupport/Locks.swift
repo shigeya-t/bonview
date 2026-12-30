@@ -77,7 +77,7 @@ public final class Condition: @unchecked Sendable {
     public func wait(until deadline: Date) -> Bool {
         let t = max(deadline.timeIntervalSince1970, 0)
         let seconds = t.rounded(.down)
-        var ts = timespec(tv_sec: Int(seconds), tv_nsec: Int((t - seconds) * 1_000_000_000))
+        var ts = timespec(tv_sec: Int(clamping: Int64(seconds)), tv_nsec: Int((t - seconds) * 1_000_000_000))
         return pthread_cond_timedwait(cond, lockImpl.mutex, &ts) != ETIMEDOUT
     }
 }

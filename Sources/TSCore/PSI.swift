@@ -513,8 +513,9 @@ public enum AribTime {
         guard mjd >= 15079, let hour = bcd(b[2], max: 23), let minute = bcd(b[3], max: 59),
               let second = bcd(b[4], max: 60) else { return nil }
         // MJD counts days; MJD 40587 is 1970-01-01. JST is UTC+9 with no daylight saving time.
-        // Plain arithmetic: this runs for every event of every EIT section.
-        let seconds = (mjd - 40587) * 86_400 + hour * 3600 + minute * 60 + second - 9 * 3600
+        // Plain arithmetic: this runs for every event of every EIT section. Int64: the last MJDs are past
+        // 2038-01-19, where seconds since 1970 outgrow a 32-bit Int.
+        let seconds = Int64(mjd - 40587) * 86_400 + Int64(hour * 3600 + minute * 60 + second - 9 * 3600)
         return Date(timeIntervalSince1970: TimeInterval(seconds))
     }
 

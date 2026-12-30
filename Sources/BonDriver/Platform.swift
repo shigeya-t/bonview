@@ -17,6 +17,16 @@ enum Sys {
     static let tcpKeepIdle = TCP_KEEPIDLE
     #endif
 
+    #if canImport(Android) && _pointerBitWidth(_32)
+    // Here the names are conditional macros Swift can't import. Bionic's 32-bit time_t is a long,
+    // which makes them the _OLD options.
+    static let sendTimeout = SO_SNDTIMEO_OLD
+    static let receiveTimeout = SO_RCVTIMEO_OLD
+    #else
+    static let sendTimeout = SO_SNDTIMEO
+    static let receiveTimeout = SO_RCVTIMEO
+    #endif
+
     /// Suppress SIGPIPE for the whole socket where the platform supports it (Darwin).
     static func disableSigpipe(_ fd: Int32) {
         #if canImport(Darwin)

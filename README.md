@@ -589,6 +589,7 @@ JDK 17 以降、Android SDK（platform 37）と NDK r30、[Swift SDK for Android
 cd android
 ./gradlew assembleDebug                      # app/build/outputs/apk/debug/app-debug.apk（arm64-v8a と x86_64）
 ./gradlew assembleDebug -Pabis=arm64-v8a     # 1 つの ABI だけ
+./gradlew assembleDebug -Pabis=arm64-v8a,armeabi-v7a   # 32 ビット ARM の端末用も入れる（インターレース解除が遅く、まだ試験用）
 ```
 
 - Gradle は、まず `scripts/build_android_native.sh` で Android 用の FFmpeg（`scripts/build_ffmpeg_android.sh`、macOS 版と同じ版・同じ構成の共有ライブラリ）と、Swift のコア（`BonDriver` / `TSCore` / `ChannelScan` / `PlaybackCore`）と JNI の層（`android/native`）をビルドし、APK に入れます。画面は Kotlin と Jetpack Compose です。

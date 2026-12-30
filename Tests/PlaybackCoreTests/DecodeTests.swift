@@ -210,7 +210,8 @@ import TSCore
         #expect(r.videoCodec == "h264 (software)")
         #endif
         #expect(r.size == (1920, 1080))
-        #expect(r.frames > 80, "frames: \(r.frames)")
+        // Of 90; the end isn't flushed, and software decoding holds back about a picture per core (at most 16).
+        #expect(r.frames > 70, "frames: \(r.frames)")
     }
 
     @Test func ptsUnwrap() {

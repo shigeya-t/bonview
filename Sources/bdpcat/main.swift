@@ -206,11 +206,11 @@ let demux = TSDemuxer()
 let logoCollector = EPGCollector()
 let demuxQueue = DispatchQueue(label: "demux")
 let lock = NSLock()
-var total = 0
+var total: Int64 = 0
 /// Set from the receive thread: a broken pipe / write error, or the connection failing.
 var stopReason: String?
 client.tsHandler = { data in
-    lock.lock(); total += data.count; let stopped = stopReason != nil; lock.unlock()
+    lock.lock(); total += Int64(data.count); let stopped = stopReason != nil; lock.unlock()
     if stopped { return }
     if let out {
         do { try out.write(contentsOf: data) } catch {

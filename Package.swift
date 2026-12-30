@@ -17,8 +17,8 @@ let iosFFmpegTargets: [Target] = ffmpegLibraries.compactMap { lib in
 }
 
 // Android: the same FFmpeg from `scripts/build_ffmpeg_android.sh` (build/ffmpeg-android/<abi>), linked
-// normally (the libraries ship in the APK). ANDROID_ABI picks the libraries (arm64-v8a or x86_64); the
-// headers are the same for both.
+// normally (the libraries ship in the APK). ANDROID_ABI picks the libraries (arm64-v8a, armeabi-v7a or x86_64); the
+// headers are the same for all.
 let androidABI = Context.environment["ANDROID_ABI"] ?? "arm64-v8a"
 let androidFFmpeg = "\(Context.packageDirectory)/build/ffmpeg-android/\(androidABI)"
 

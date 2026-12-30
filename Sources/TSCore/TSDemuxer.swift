@@ -56,14 +56,16 @@ public struct ServiceEventUpdate: Equatable, Sendable {
     public var event: EventInfo?
 }
 
+/// Int64: on a 32-bit device an Int of bytes overflows (and traps) after about 17 minutes of a
+/// terrestrial channel.
 public struct DemuxStats: Sendable {
-    public var packets = 0
-    public var bytes = 0
-    public var errorPackets = 0
-    public var continuityErrors = 0
-    public var scrambledPackets = 0
+    public var packets: Int64 = 0
+    public var bytes: Int64 = 0
+    public var errorPackets: Int64 = 0
+    public var continuityErrors: Int64 = 0
+    public var scrambledPackets: Int64 = 0
     /// Scrambled packets on the selected service's video/audio PIDs.
-    public var scrambledSelectedPackets = 0
+    public var scrambledSelectedPackets: Int64 = 0
     public var syncLoss = 0
 }
 
@@ -163,7 +165,7 @@ public final class TSDemuxer {
     }
 
     public func feed(_ data: Data) {
-        stats.bytes += data.count
+        stats.bytes += Int64(data.count)
         splitter.split(data) { handle($0) }
         stats.syncLoss = splitter.syncLossCount
     }

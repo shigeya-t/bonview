@@ -452,7 +452,7 @@ public struct CaptionScreen: Equatable, Sendable {
     /// Writing over an occupied cell replaces it. Anything past `maxGlyphs` is dropped: a statement
     /// without CS can keep writing (the active position runs on past the bottom of the plane).
     private mutating func store(_ glyph: CaptionGlyph) {
-        guard abs(glyph.x) < 1e12, abs(glyph.y) < 1e12 else { return } // keeps the Int key in range
+        guard abs(glyph.x) < 1e9, abs(glyph.y) < 1e9 else { return } // keeps the Int key in range (32-bit too)
         let key = CellKey(x: Int(glyph.x.rounded()), y: Int(glyph.y.rounded()))
         guard cellIndex[key] != nil || frame.glyphs.count < Self.maxGlyphs else { return }
         let replaced = cellIndex[key].map { Self.pixels(frame.glyphs[$0]) } ?? 0

@@ -61,15 +61,15 @@ struct SessionState: Encodable {
     }
     struct Status: Encodable {
         var bitrateMbps = 0.0
-        var errorPackets = 0
-        var continuityErrors = 0
+        var errorPackets: Int64 = 0
+        var continuityErrors: Int64 = 0
         var scrambled = false
         var bufferedSeconds = 0.0
         var videoCodec = ""
         var audioCodec = ""
         var dualMono = false
-        var packets = 0
-        var scrambledPackets = 0
+        var packets: Int64 = 0
+        var scrambledPackets: Int64 = 0
     }
 
     var version: Int64 = 0

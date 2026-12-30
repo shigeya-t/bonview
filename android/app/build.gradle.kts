@@ -25,7 +25,8 @@ val appVersionCode = plistString("CFBundleVersion").toIntOrNull()
   ?: error("CFBundleVersion in macOS/Resources/Info.plist is not a whole number")
 
 // ABIs to build: devices are arm64; x86_64 is for emulators on Intel hosts. `-Pabis=arm64-v8a`
-// builds one only.
+// builds one only; armeabi-v7a (32-bit devices, such as many Android TV boxes) is built on request
+// only: its deinterlacing is too slow for 1080i so far (see AGENTS.md).
 val abis = (findProperty("abis") as String? ?: "arm64-v8a,x86_64").split(",").map { it.trim() }
 
 android {

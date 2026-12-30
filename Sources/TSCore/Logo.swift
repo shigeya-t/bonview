@@ -110,7 +110,7 @@ public enum LogoPNG {
         var hasPalette = false
         while i + 12 <= b.count {
             let len = Int(b[i]) << 24 | Int(b[i + 1]) << 16 | Int(b[i + 2]) << 8 | Int(b[i + 3])
-            guard len >= 0, i + 12 + len <= b.count else { break }
+            guard len >= 0, len <= b.count - i - 12 else { break }
             let type = String(decoding: b[(i + 4)..<(i + 8)], as: UTF8.self)
             if ihdrEnd == nil {
                 guard type == "IHDR" else { return nil }

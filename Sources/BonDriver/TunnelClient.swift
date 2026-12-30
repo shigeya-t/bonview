@@ -219,7 +219,7 @@ public final class TunnelClient: BonDriver, @unchecked Sendable {
                 do {
                     let (data, remain) = try self.transact("GTsS") { s -> (Data, UInt32) in
                         let n = try s.readExactly(4).leUInt32(at: 0)
-                        guard n >= 4, Int(n) - 4 <= Self.maxTsBuf else { throw BonDriverError.rejected("GTsS") }
+                        guard n >= 4, n - 4 <= Self.maxTsBuf else { throw BonDriverError.rejected("GTsS") }
                         let remain = try s.readExactly(4).leUInt32(at: 0)
                         return (try s.readExactly(Int(n) - 4), remain)
                     }

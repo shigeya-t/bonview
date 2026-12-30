@@ -32,6 +32,8 @@ scripts/build_ios.sh           # iOS app: FFmpeg XCFrameworks (build_ffmpeg_ios.
                                # GENERATE_ONLY=1 stops after iOS/BonView-iOS.xcodeproj; DESTINATION=device for iphoneos
 scripts/build_ffmpeg_android.sh # the same LGPL FFmpeg as shared lib*.so (unversioned SONAMEs) → build/ffmpeg-android/<abi>
 scripts/build_android_native.sh # Android app native libs → android/app/build/jniLibs/<abi> (Gradle runs it)
+                               # arm64-v8a + x86_64 by default; 32-bit ARM on request: ABIS="arm64-v8a armeabi-v7a"
+                               # (Gradle: -Pabis=arm64-v8a,armeabi-v7a; build_android_core.sh: TEST_ABI=armeabi-v7a … --test)
 (cd android && ./gradlew assembleDebug)  # Android app APK (JAVA_HOME = JDK 17+, ANDROID_HOME = SDK with platform 37)
 scripts/build_android_core.sh  # core (BonDriver, TSCore, ChannelScan) + bdpcat + PlaybackCore for Android arm64/x86_64 (Swift SDK
                                # for Android, swift.org toolchain of the same version, NDK r30; builds the FFmpeg above);
@@ -91,6 +93,14 @@ That file also holds the configure options and the source download the macOS, iO
   data for `TimeZone(identifier:)`. Libc is not re-exported (`#if canImport(Android) import Android`), IPPROTO_*
   constants come in as `Int`. Apple-only frameworks never go in these targets. The macOS build still uses Foundation,
   so only the Android build catches a slip.
+- **`Int` is 32 bits on armeabi-v7a**, and Swift traps on overflow: `Int(someUInt32)` of a received length,
+  `i + length` near 2^31, byte counters (2 GB is about 17 minutes of a terrestrial channel) and seconds since 1970
+  from 2038 (a stream's MJD can say so) all crash there and only there. Compare a received length before converting
+  it, and use `Int64` for running totals and times. The macOS tests can't catch a slip, and emulators on Apple
+  silicon don't run 32-bit code: run `TEST_ABI=armeabi-v7a scripts/build_android_core.sh --test` on a device that does.
+- **bwdif is too slow for 1080i on 32-bit ARM**: FFmpeg has NEON code for it on AArch64 only. On four Cortex-A55-class
+  cores at 1.8 GHz (Snapdragon 765G), MPEG-2 1440×1080i at 15 Mbps runs at 6.0× real time without deinterlacing, but
+  0.96× at 29.97p and 0.52× at 59.94p (the 64-bit build: 6.3× / 2.6× / 1.7×). Decoding itself is not the problem.
 - **`AudioClockPresenter`: never stop an `AudioOutput` while holding the presenter's lock.** Stopping waits for
   the output's render call, which takes that lock. Outputs are swapped under the lock and stopped after it; an old
   output's late render calls are ignored by `outputID`.
