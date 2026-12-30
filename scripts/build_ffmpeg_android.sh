@@ -46,7 +46,8 @@ build_abi() {
   local extra=()
   case $abi in
     arm64-v8a) arch=aarch64; triple=aarch64-linux-android ;;
-    # Every armv7 device with API 28 has NEON. bwdif has no 32-bit ARM assembly, the decoders do.
+    # Every armv7 device with API 28 has NEON. bwdif has no 32-bit ARM assembly (the app
+    # deinterlaces on the GPU), the decoders do.
     armeabi-v7a) arch=arm; triple=armv7a-linux-androideabi; extra=(--cpu=armv7-a --enable-neon) ;;
     # No nasm needed: the x86_64 build only serves emulators.
     x86_64)    arch=x86_64;  triple=x86_64-linux-android; extra=(--disable-x86asm) ;;

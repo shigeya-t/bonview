@@ -355,6 +355,12 @@ int tv_frame_matrix(const TVFrame *t) {
     }
 }
 
+int tv_frame_fields(const TVFrame *t) {
+    const AVFrame *f = (const AVFrame *)t;
+    if (!(f->flags & AV_FRAME_FLAG_INTERLACED)) return TV_FIELDS_PROGRESSIVE;
+    return (f->flags & AV_FRAME_FLAG_TOP_FIELD_FIRST) ? TV_FIELDS_TOP_FIRST : TV_FIELDS_BOTTOM_FIRST;
+}
+
 int tv_frame_full_range(const TVFrame *t) {
     const AVFrame *f = (const AVFrame *)t;
     return f->color_range == AVCOL_RANGE_JPEG || f->format == AV_PIX_FMT_YUVJ420P;

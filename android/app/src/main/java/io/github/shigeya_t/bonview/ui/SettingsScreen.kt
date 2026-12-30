@@ -316,7 +316,7 @@ fun SettingsScreen(
         Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp),
       )
       Text(
-        "地上デジタルや BS の 1080i の番組で使います。29.97p にすると、なめらかさと引き換えに処理が軽くなり、電池の減りと発熱が抑えられます",
+        "地上デジタルや BS の 1080i の番組で使います。29.97p にすると、なめらかさと引き換えに GPU の処理が軽くなります",
         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
         modifier = Modifier.padding(horizontal = 16.dp),
       )

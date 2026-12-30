@@ -1,6 +1,7 @@
 import CFFmpeg
 
-/// How interlaced, software-decoded video (MPEG-2 1080i) is deinterlaced with bwdif.
+/// How interlaced, software-decoded video (MPEG-2 1080i) is deinterlaced: with bwdif in the decoder on
+/// Apple platforms, by the renderer on Android (`FieldSequencer`, `gl.c`).
 public enum DeinterlaceMode: String, CaseIterable, Sendable {
     case off
     /// One frame per frame (29.97p): roughly half the deinterlace / conversion / display work.

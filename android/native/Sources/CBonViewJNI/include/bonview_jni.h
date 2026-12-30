@@ -24,7 +24,7 @@ void bv_session_set_volume(int64_t session, float volume, bool muted);
 void bv_session_select_caption_language(int64_t session, int32_t index);
 /// 0 main + sub, 1 main, 2 sub (DualMonoMode).
 void bv_session_set_dual_mono(int64_t session, int32_t mode);
-/// 0 off, 1 29.97p, 2 59.94p (bwdif, software-decoded interlaced video).
+/// 0 off, 1 29.97p, 2 59.94p (software-decoded interlaced video; the renderer deinterlaces).
 void bv_session_set_deinterlace(int64_t session, int32_t mode);
 /// Decode video or not (audio and captions continue); resuming waits for a key frame.
 void bv_session_set_video_enabled(int64_t session, bool on);
@@ -75,12 +75,28 @@ void bvgl_destroy(BVRenderer *r);
 /// Frees the renderer without GL calls: its context is gone (or not current on this thread), and
 /// its objects with it.
 void bvgl_forget(BVRenderer *r);
-/// Uploads an I420 picture. `display_width` × `height` is its shape on screen. Ignored when a
+/// An I420 frame. `id` identifies it (never 0, never reused): one already uploaded is not uploaded again.
+typedef struct {
+    int64_t id;
+    const uint8_t *plane[3];
+    int stride[3];
+    int width, height;
+} BVFrame;
+
+enum {
+    BV_FIELD_NONE = -1, ///< the whole frame, as it is
+    BV_FIELD_TOP = 0,
+    BV_FIELD_BOTTOM = 1,
+};
+
+/// Makes `frame` the picture bvgl_draw draws, or one of its fields (BV_FIELD_*), completed with the
+/// lines of the fields around it: `previous` and `next` are the adjacent frames (NULL when unknown),
+/// `second` tells that the field is the later one of its frame. `display_width` × `frame->height` is
+/// the shape on screen. Ignored when a
 /// stride is shorter than its plane's rows.
-void bvgl_upload(BVRenderer *r, const uint8_t *y, int y_stride, const uint8_t *u, int u_stride,
-                 const uint8_t *v, int v_stride, int width, int height, int display_width,
-                 int matrix, bool full_range);
-/// Clears to black and draws the last picture uploaded, letterboxed into the surface.
+void bvgl_show(BVRenderer *r, const BVFrame *frame, const BVFrame *previous, const BVFrame *next, int field,
+               bool second, int display_width, int matrix, bool full_range);
+/// Clears to black and draws the last picture shown, letterboxed into the surface.
 void bvgl_draw(BVRenderer *r, int surface_width, int surface_height);
 
 #endif
