@@ -4,21 +4,21 @@
 #   FORCE=1 scripts/build_ffmpeg_android.sh  rebuild even if build/ffmpeg-android exists
 #
 # Same version and component set as the macOS build (scripts/ffmpeg_common.sh), minus VideoToolbox,
-# for arm64-v8a (devices) and x86_64 (emulators on Intel hosts; arm64 emulators use arm64-v8a), and on
-# request armeabi-v7a (32-bit devices, such as many Android TV boxes; NEON required).
+# for arm64-v8a (devices) and x86_64 (emulators on Intel hosts; arm64 emulators use arm64-v8a) and
+# armeabi-v7a (32-bit devices, such as many Android TV boxes; NEON required).
 # The libraries stay shared (lib*.so in the APK) so they can be replaced, as the LGPL requires. Their
 # SONAMEs are the plain lib*.so names: Android only loads libraries by the names they have in the APK.
 # As on macOS, configure gets a neutral --prefix (its command line is embedded in libavutil) and the
 # NDK compiler is found through PATH, so no local path ends up in the libraries.
 # Environment: ANDROID_NDK_HOME (default: the newest $ANDROID_HOME/ndk/30.*), ANDROID_API (28),
-# ABIS ("arm64-v8a x86_64").
+# ABIS ("arm64-v8a x86_64 armeabi-v7a"; another list, or order, rebuilds everything).
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
 # Version, source and component set are shared with the macOS and iOS builds.
 source scripts/ffmpeg_common.sh
 ANDROID_API=${ANDROID_API:-28}
-ABIS=(${=ABIS:-arm64-v8a x86_64})
+ABIS=(${=ABIS:-arm64-v8a x86_64 armeabi-v7a})
 
 OUT="$PWD/build/ffmpeg-android"
 STAMP="$FFMPEG_VERSION api$ANDROID_API ${ABIS[*]}"

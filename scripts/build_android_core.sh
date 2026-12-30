@@ -5,7 +5,7 @@
 # device or emulator (adb). The decode tests' streams are generated on the host with the ffmpeg CLI
 # (by running those tests on macOS with BONVIEW_TS_DIR) and pushed; without ffmpeg they are skipped.
 #
-#   scripts/build_android_core.sh            # arm64-v8a + x86_64, release, into .build/android
+#   scripts/build_android_core.sh            # arm64-v8a, x86_64 and armeabi-v7a, release, into .build/android
 #   scripts/build_android_core.sh --test     # also build the core tests and run them via adb
 #   TEST_ABI=armeabi-v7a scripts/build_android_core.sh --test   # the 32-bit build (on a device that runs it)
 #
@@ -14,14 +14,14 @@
 #     SWIFT_TOOLCHAIN (default ~/Library/Developer/Toolchains/swift-$SWIFT_VERSION-RELEASE.xctoolchain)
 #   - the Swift SDK for Android: swift sdk install …/swift-$SWIFT_VERSION-RELEASE_android.artifactbundle.tar.gz
 #   - the Android NDK r30: ANDROID_NDK_HOME (default: the newest $ANDROID_HOME/ndk/30.*)
-# Environment: SWIFT_VERSION (6.4.3), ANDROID_API (28), ARCHS ("aarch64 x86_64"; also armv7),
+# Environment: SWIFT_VERSION (6.4.3), ANDROID_API (28), ARCHS ("aarch64 x86_64 armv7"),
 # TEST_ABI (default: the device's first ABI).
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
 SWIFT_VERSION=${SWIFT_VERSION:-6.4.3}
 ANDROID_API=${ANDROID_API:-28}
-ARCHS=${ARCHS:-"aarch64 x86_64"}
+ARCHS=${ARCHS:-"aarch64 x86_64 armv7"}
 SWIFT_TOOLCHAIN=${SWIFT_TOOLCHAIN:-$HOME/Library/Developer/Toolchains/swift-$SWIFT_VERSION-RELEASE.xctoolchain}
 SWIFT_SDK=${SWIFT_SDK:-swift-$SWIFT_VERSION-RELEASE_android}
 RUN_TESTS=0
