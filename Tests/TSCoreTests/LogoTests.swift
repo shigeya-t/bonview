@@ -15,7 +15,7 @@ enum LogoBuilder {
         for x in raw { a = (a + UInt32(x)) % 65521; b = (b + a) % 65521 }
         let n = UInt16(raw.count)
         let zlib: [UInt8] = [0x78, 0x01, 0x01, UInt8(n & 0xFF), UInt8(n >> 8), UInt8(~n & 0xFF), UInt8(~n >> 8)] + raw
-            + be32(Int(b << 16 | a))
+            + [UInt8(b >> 8), UInt8(b & 0xFF), UInt8(a >> 8), UInt8(a & 0xFF)] // Adler-32 (does not fit a 32-bit Int)
         return LogoPNG.signature + LogoPNG.chunk("IHDR", ihdr) + LogoPNG.chunk("IDAT", zlib) + LogoPNG.chunk("IEND", [])
     }
 
@@ -86,6 +86,14 @@ enum LogoBuilder {
         let json = #"{"logos":[{"key":{"originalNetworkID":4,"logoID":1},"images":[{"type":5,"version":0,"png":"\#(Data(png).base64EncodedString())"}]}],"services":[]}"#
         let decoded = try JSONDecoder().decode(LogoStore.self, from: Data(json.utf8))
         #expect(decoded.logoCount == 0)
+    }
+
+    @Test func hugeChunkLengthIsRefused() {
+        // The IDAT length is the largest positive 32-bit number: adding to it must not overflow a 32-bit Int.
+        var png = LogoBuilder.png(width: 2, height: 2, index: 0)
+        png.replaceSubrange(33..<37, with: [0x7F, 0xFF, 0xFF, 0xFF])
+        // The walk stops at the broken chunk; the palette still goes after IHDR.
+        #expect(LogoPNG.complete(png)?.count == png.count + 12 + 128 * 3 + 12 + 128)
     }
 
     @Test func pngWithPaletteIsKept() throws {

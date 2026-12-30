@@ -88,14 +88,14 @@ final class TCPSocket: @unchecked Sendable {
     /// 1 s … 1 h: no timeout would let a silent server block the caller forever.
     func setTimeouts(_ seconds: Int) {
         var tv = timeval(tv_sec: min(max(seconds, 1), 3600), tv_usec: 0)
-        setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &tv, socklen_t(MemoryLayout<timeval>.size))
-        setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &tv, socklen_t(MemoryLayout<timeval>.size))
+        setsockopt(fd, SOL_SOCKET, Sys.sendTimeout, &tv, socklen_t(MemoryLayout<timeval>.size))
+        setsockopt(fd, SOL_SOCKET, Sys.receiveTimeout, &tv, socklen_t(MemoryLayout<timeval>.size))
     }
 
     /// SO_SNDTIMEO only (for connections whose reader legitimately waits for long periods).
     func setSendTimeout(_ seconds: Int) {
         var tv = timeval(tv_sec: min(max(seconds, 1), 3600), tv_usec: 0)
-        setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &tv, socklen_t(MemoryLayout<timeval>.size))
+        setsockopt(fd, SOL_SOCKET, Sys.sendTimeout, &tv, socklen_t(MemoryLayout<timeval>.size))
     }
 
     func readExactly(_ count: Int) throws -> Data {
@@ -140,8 +140,10 @@ final class TCPSocket: @unchecked Sendable {
         var head = [UInt8](repeating: 0, count: ProxyPacket.headerSize)
         try head.withUnsafeMutableBytes { try readExactly(into: $0.baseAddress!, count: ProxyPacket.headerSize) }
         guard head[0] == ProxyPacket.syncByte else { throw BonDriverError.rejected("invalid sync byte") }
-        let len = Int(UInt32(head[4]) << 24 | UInt32(head[5]) << 16 | UInt32(head[6]) << 8 | UInt32(head[7]))
-        guard len <= maxBody else { throw BonDriverError.rejected("packet too large (\(len))") }
+        // Compared before the conversion: a garbage length may not fit a 32-bit Int.
+        let bodyLength = UInt32(head[4]) << 24 | UInt32(head[5]) << 16 | UInt32(head[6]) << 8 | UInt32(head[7])
+        guard bodyLength <= maxBody else { throw BonDriverError.rejected("packet too large (\(bodyLength))") }
+        let len = Int(bodyLength)
         var body = Data(count: len)
         if len > 0 {
             try body.withUnsafeMutableBytes { try readExactly(into: $0.baseAddress!, count: len) }

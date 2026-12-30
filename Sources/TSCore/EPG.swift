@@ -312,8 +312,9 @@ public struct EITScheduleProgress: Sendable {
 
     /// The 3-hour segment of the first schedule table (from 00:00 JST of that day) that `date` is in.
     static func segment(at date: Date) -> Int {
-        let seconds = (Int(date.timeIntervalSince1970.rounded(.down)) + 9 * 3600) % 86_400
-        return seconds / 10_800
+        // Int64: seconds since 1970 outgrow a 32-bit Int in 2038, which a stream's date can reach.
+        let seconds = (Int64(date.timeIntervalSince1970.rounded(.down)) + 9 * 3600) % 86_400
+        return Int(seconds / 10_800)
     }
 
     /// Whether the actual or the other schedule of the service is complete. `now` (the broadcast

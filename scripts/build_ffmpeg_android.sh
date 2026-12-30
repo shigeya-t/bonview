@@ -4,7 +4,8 @@
 #   FORCE=1 scripts/build_ffmpeg_android.sh  rebuild even if build/ffmpeg-android exists
 #
 # Same version and component set as the macOS build (scripts/ffmpeg_common.sh), minus VideoToolbox,
-# for arm64-v8a (devices) and x86_64 (emulators on Intel hosts; arm64 emulators use arm64-v8a).
+# for arm64-v8a (devices) and x86_64 (emulators on Intel hosts; arm64 emulators use arm64-v8a), and on
+# request armeabi-v7a (32-bit devices, such as many Android TV boxes; NEON required).
 # The libraries stay shared (lib*.so in the APK) so they can be replaced, as the LGPL requires. Their
 # SONAMEs are the plain lib*.so names: Android only loads libraries by the names they have in the APK.
 # As on macOS, configure gets a neutral --prefix (its command line is embedded in libavutil) and the
@@ -41,10 +42,12 @@ mkdir -p "$OUT"
 
 # build_abi <android abi>
 build_abi() {
-  local abi=$1 arch cpu triple
+  local abi=$1 arch triple
   local extra=()
   case $abi in
     arm64-v8a) arch=aarch64; triple=aarch64-linux-android ;;
+    # Every armv7 device with API 28 has NEON. bwdif has no 32-bit ARM assembly, the decoders do.
+    armeabi-v7a) arch=arm; triple=armv7a-linux-androideabi; extra=(--cpu=armv7-a --enable-neon) ;;
     # No nasm needed: the x86_64 build only serves emulators.
     x86_64)    arch=x86_64;  triple=x86_64-linux-android; extra=(--disable-x86asm) ;;
     *) echo "unsupported ABI: $abi" >&2; exit 1 ;;

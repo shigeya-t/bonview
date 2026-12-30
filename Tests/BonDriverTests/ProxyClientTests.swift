@@ -1,3 +1,6 @@
+#if canImport(Android)
+import Android
+#endif
 import Foundation
 import Testing
 @testable import BonDriver
@@ -215,6 +218,23 @@ import Testing
         // CONNECT_TIMEOUT comes from a user's .ini; milliseconds must fit an Int32.
         #expect(throws: BonDriverError.self) {
             _ = try TCPSocket.connect(host: "127.0.0.1", port: 9, timeout: 1e12)
+        }
+    }
+
+    @Test func garbagePacketLengthIsRejected() throws {
+        // 0xFFFFFFFF does not fit a 32-bit Int: it must be refused, not converted.
+        for length: [UInt8] in [[0xFF, 0xFF, 0xFF, 0xFF], [0x80, 0, 0, 0], [0, 0, 0x10, 0x01]] {
+            var fds: [Int32] = [-1, -1]
+            #if canImport(Darwin)
+            let type = SOCK_STREAM
+            #else
+            let type = Int32(SOCK_STREAM)
+            #endif
+            try #require(socketpair(AF_UNIX, type, 0, &fds) == 0)
+            let reader = TCPSocket(fd: fds[0]), writer = TCPSocket(fd: fds[1])
+            defer { reader.close(); writer.close() }
+            try writer.send(Data([ProxyPacket.syncByte, 0, 0, 0] + length))
+            #expect(throws: BonDriverError.self) { _ = try reader.readPacket(maxBody: 4096) }
         }
     }
 
