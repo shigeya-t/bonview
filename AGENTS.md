@@ -36,7 +36,7 @@ scripts/build_android_native.sh # Android app native libs → android/app/build/
 scripts/build_android_core.sh  # core (BonDriver, TSCore, ChannelScan) + bdpcat + PlaybackCore for Android arm64/x86_64 (Swift SDK
                                # for Android, swift.org toolchain of the same version, NDK r30; builds the FFmpeg above);
                                # --test runs the core and decode tests on an adb device (decode streams made on the host)
-swift scripts/make_icon.swift  # regenerate macOS/Resources/AppIcon.icns, Resources/AppIcon.png and the iOS app icon
+swift scripts/make_icon.swift  # regenerate macOS/Resources/AppIcon.icns, Resources/AppIcon.png, the iOS app icon and the Android adaptive icon layers
 scripts/mock_bdp_server.py --port 1192 --tunnel-port 1193 --origin PT-T a.ts b.ts   # fake server
 swift run bdpcat -a 127.0.0.1 -d X --list | --scan | --space 0 --channel 0 -t 5 --info
 swift run BonView --update-epg # silent programme guide update: no UI, grab, save, exit (--profile, --if-due, --quiet)
