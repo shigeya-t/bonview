@@ -21,12 +21,12 @@ iOS の申請は [app-store-review.md](app-store-review.md)、審査用のデモ
 - [x] リリース署名はアップロード鍵（`android/local.properties` の `signing.*`、コミットしない）。アプリの署名鍵は Play アプリ署名（Play App Signing）に任せる。
   **アップロード鍵（`.jks`）とパスワードは別の場所にもバックアップする**（なくした場合は Play Console からアップロード鍵のリセットを申請できますが、数日かかります）。
 - [x] 本番の AdMob ID（`admob.appId` / `admob.bannerUnitId`）を `android/local.properties` に記入済み。デバッグビルドは常にテスト ID。
-- [ ] **Android TV にはまだ申し込まない**（設定 > 詳細設定 > フォーム ファクタ）。マニフェスト（`LEANBACK_LAUNCHER`、バナー）とリモコン用の画面は対応済み。申し込む前に、TV の実機での確認と、32 ビット（armeabi-v7a）をリリースに含めることが必要。
+- [ ] **Android TV にはまだ申し込まない**（設定 > 詳細設定 > フォーム ファクタ）。マニフェスト（`LEANBACK_LAUNCHER`、バナー）とリモコン用の画面は対応済み。32 ビット（armeabi-v7a）もリリースに含まれる。申し込む前に、TV の実機での確認が必要。
   申し込まない限り TV には公開されず、スマートフォン・タブレット版の更新はこれまでどおり出せる。
 - [ ] バージョン：`versionName` / `versionCode` は `macOS/Resources/Info.plist` から取る（Apple 版と同じ番号）。
   Play では同じ `versionCode` を二度アップロードできないので、Play に出し直すときはビルド番号を上げる（AGENTS.md の Conventions）。
 - [ ] `(cd android && ./gradlew bundleRelease)` → `android/app/build/outputs/bundle/release/app-release.aab` をアップロード。
-  arm64-v8a と x86_64 が入ります（Play が端末ごとに分けて配信するので、x86_64 があってもダウンロードサイズは増えません）。
+  arm64-v8a、x86_64、armeabi-v7a（32 ビットの Android TV など）が入ります（Play が端末ごとに分けて配信するので、ABI が増えてもダウンロードサイズは増えません）。
 - [ ] リリースビルドを実機で確認（接続・選局・字幕・番組表・PiP・バックグラウンド再生と通知・広告と同意画面・Android 17 の「付近のデバイス」の許可）。
   内部テスト版を Play から入れて確認するのが確実です（Play アプリ署名で署名し直されたもので動くことも確かめられる）。
 

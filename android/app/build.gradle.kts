@@ -24,10 +24,10 @@ val appVersionName = plistString("CFBundleShortVersionString")
 val appVersionCode = plistString("CFBundleVersion").toIntOrNull()
   ?: error("CFBundleVersion in macOS/Resources/Info.plist is not a whole number")
 
-// ABIs to build: devices are arm64; x86_64 is for emulators on Intel hosts. `-Pabis=arm64-v8a`
-// builds one only; armeabi-v7a (32-bit devices, such as many Android TV boxes) is built on request
-// only for now.
-val abis = (findProperty("abis") as String? ?: "arm64-v8a,x86_64").split(",").map { it.trim() }
+// ABIs to build: phones and tablets are arm64, many Android TV boxes run 32-bit systems
+// (armeabi-v7a), x86_64 is for emulators on Intel hosts. `-Pabis=arm64-v8a` builds one only.
+// The same list, in the same order, as the scripts' defaults: another one rebuilds FFmpeg.
+val abis = (findProperty("abis") as String? ?: "arm64-v8a,x86_64,armeabi-v7a").split(",").map { it.trim() }
 
 android {
   namespace = "io.github.shigeya_t.bonview"

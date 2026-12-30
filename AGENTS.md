@@ -32,10 +32,11 @@ scripts/build_ios.sh           # iOS app: FFmpeg XCFrameworks (build_ffmpeg_ios.
                                # GENERATE_ONLY=1 stops after iOS/BonView-iOS.xcodeproj; DESTINATION=device for iphoneos
 scripts/build_ffmpeg_android.sh # the same LGPL FFmpeg as shared lib*.so (unversioned SONAMEs) → build/ffmpeg-android/<abi>
 scripts/build_android_native.sh # Android app native libs → android/app/build/jniLibs/<abi> (Gradle runs it)
-                               # arm64-v8a + x86_64 by default; 32-bit ARM on request: ABIS="arm64-v8a armeabi-v7a"
-                               # (Gradle: -Pabis=arm64-v8a,armeabi-v7a; build_android_core.sh: TEST_ABI=armeabi-v7a … --test)
+                               # arm64-v8a, x86_64 and armeabi-v7a (32-bit Android TV boxes); fewer: ABIS="arm64-v8a"
+                               # (Gradle: -Pabis=arm64-v8a). Another list or order rebuilds FFmpeg: keep the defaults of
+                               # build.gradle.kts and the three build_*android*.sh scripts the same
 (cd android && ./gradlew assembleDebug)  # Android app APK (JAVA_HOME = JDK 17+, ANDROID_HOME = SDK with platform 37)
-scripts/build_android_core.sh  # core (BonDriver, TSCore, ChannelScan) + bdpcat + PlaybackCore for Android arm64/x86_64 (Swift SDK
+scripts/build_android_core.sh  # core (BonDriver, TSCore, ChannelScan) + bdpcat + PlaybackCore for Android arm64/x86_64/armv7 (Swift SDK
                                # for Android, swift.org toolchain of the same version, NDK r30; builds the FFmpeg above);
                                # --test runs the core and decode tests on an adb device (decode streams made on the host)
 swift scripts/make_icon.swift  # regenerate macOS/Resources/AppIcon.icns, Resources/AppIcon.png, the iOS app icon, the Android adaptive icon layers and the TV banner

@@ -7,15 +7,15 @@
 #
 # Gradle runs this before packaging (task buildNative). Needs what scripts/build_android_core.sh
 # needs: the swift.org toolchain matching the Swift SDK for Android, the SDK, and NDK r30.
-# Environment: SWIFT_VERSION (6.4.3), ANDROID_API (28), ABIS ("arm64-v8a x86_64"; also armeabi-v7a for
-# 32-bit devices), CONFIGURATION (release).
+# Environment: SWIFT_VERSION (6.4.3), ANDROID_API (28), ABIS ("arm64-v8a x86_64
+# armeabi-v7a"), CONFIGURATION (release).
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
 OUT=${1:-android/app/build/jniLibs}
 SWIFT_VERSION=${SWIFT_VERSION:-6.4.3}
 ANDROID_API=${ANDROID_API:-28}
-ABIS=${ABIS:-"arm64-v8a x86_64"}
+ABIS=${ABIS:-"arm64-v8a x86_64 armeabi-v7a"}
 CONFIGURATION=${CONFIGURATION:-release}
 SWIFT_TOOLCHAIN=${SWIFT_TOOLCHAIN:-$HOME/Library/Developer/Toolchains/swift-$SWIFT_VERSION-RELEASE.xctoolchain}
 SWIFT_SDK=${SWIFT_SDK:-swift-$SWIFT_VERSION-RELEASE_android}
