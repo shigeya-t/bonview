@@ -13,8 +13,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.DragHandle
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material3.AlertDialog
@@ -88,11 +88,13 @@ fun ChannelEditScreen(model: PlayerModel, onBack: () -> Unit) {
       if (speed != 0f) drag.scrolled(listState.scrollBy(speed))
     }
   }
+  val tv = LocalTv.current
+  val first = Modifier.initialFocus()
   Scaffold(
     topBar = {
       TopAppBar(
         title = { Text("チャンネルの並べ替えと表示") },
-        navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "戻る") } },
+        navigationIcon = { BackButton(onBack) },
         actions = { TextButton(onClick = { confirmClear = true }) { Text("スキャン結果を消去") } },
       )
     },
@@ -100,7 +102,7 @@ fun ChannelEditScreen(model: PlayerModel, onBack: () -> Unit) {
     LazyColumn(Modifier.padding(padding).fillMaxSize(), state = listState) {
       item(key = "hint") {
         Text(
-          "長押ししてドラッグすると並べ替えられます（⋮ から先頭・末尾へも移動できます）。オフにしたチャンネルは一覧と番組表に表示されず、番組表の取得でも飛ばします。同じ名前のサブチャンネルは最初のスキャンでオフになります。",
+          (if (tv) "⋮ から並べ替えられます。" else "長押ししてドラッグすると並べ替えられます（⋮ から先頭・末尾へも移動できます）。") + "オフにしたチャンネルは一覧と番組表に表示されず、番組表の取得でも飛ばします。同じ名前のサブチャンネルは最初のスキャンでオフになります。",
           style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
           modifier = Modifier.padding(16.dp),
         )
@@ -112,7 +114,7 @@ fun ChannelEditScreen(model: PlayerModel, onBack: () -> Unit) {
             val dragging = drag.key == e.id
             ChannelRow(
               entry = e, index = i, count = list.size, visible = e.id !in hidden, dragging = dragging,
-              model = model, drag = drag,
+              model = model, drag = drag, focus = if (e.id == entries.first().id) first else Modifier,
               modifier = if (dragging) {
                 Modifier.zIndex(1f).graphicsLayer { translationY = drag.offset }
               } else {
@@ -136,6 +138,7 @@ private fun ChannelRow(
   model: PlayerModel,
   drag: ChannelDrag,
   modifier: Modifier,
+  focus: Modifier,
 ) {
   val haptics = LocalHapticFeedback.current
   val current by rememberUpdatedState(entry)
@@ -172,12 +175,14 @@ private fun ChannelRow(
         color = MaterialTheme.colorScheme.onSurfaceVariant,
       )
     }
-    Icon(
-      Icons.Filled.DragHandle, contentDescription = null,
-      tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 4.dp),
-    )
+    if (!LocalTv.current) {
+      Icon(
+        Icons.Filled.DragHandle, contentDescription = null,
+        tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 4.dp),
+      )
+    }
     Box {
-      IconButton(onClick = { menu = true }) { Icon(Icons.Filled.MoreVert, contentDescription = "移動") }
+      IconButton(onClick = { menu = true }, modifier = focus.tvFocusFrame(CircleShape)) { Icon(Icons.Filled.MoreVert, contentDescription = "移動") }
       DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
         DropdownMenuItem(text = { Text("先頭へ移動") }, enabled = index > 0, onClick = { menu = false; model.moveTo(entry, 0) })
         DropdownMenuItem(text = { Text("1 つ上へ") }, enabled = index > 0, onClick = { menu = false; model.move(entry, -1) })
@@ -188,7 +193,7 @@ private fun ChannelRow(
         )
       }
     }
-    Switch(checked = visible, onCheckedChange = { model.setHidden(entry, !it) })
+    Switch(checked = visible, onCheckedChange = { model.setHidden(entry, !it) }, modifier = Modifier.tvFocusFrame(CircleShape))
   }
 }
 

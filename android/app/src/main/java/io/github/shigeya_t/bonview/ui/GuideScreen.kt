@@ -5,6 +5,7 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -14,28 +15,33 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.AccessTime
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.ChevronLeft
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.Clear
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.FilterList
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -47,6 +53,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.PrimaryScrollableTabRow
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -56,7 +63,9 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableDoubleStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -70,13 +79,21 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import io.github.shigeya_t.bonview.ChannelEntry
 import io.github.shigeya_t.bonview.Genre
 import io.github.shigeya_t.bonview.GuideEvent
@@ -117,7 +134,14 @@ fun GuideScreen(model: PlayerModel, onBack: () -> Unit, onWatch: () -> Unit) {
   val hidden by model.hidden.collectAsState()
   val visible = remember(entries, hidden) { entries.filter { it.id !in hidden } }
   val spaces = remember(visible) { visible.map { it.channel.spaceName }.distinct() }
-  var spaceName by rememberSaveable { mutableStateOf("") }
+  val tv = LocalTv.current
+  // On a TV: the programme a remote control is on, starting on the channel being watched.
+  val cursor = remember { if (tv) GuideCursor() else null }
+  val watched = remember {
+    model.state.value.let { s -> visible.firstOrNull { it.channel.space == s.current?.space && it.channel.channel == s.current.index && it.service.id == s.selectedService } }
+  }
+  val toolbar = remember { FocusRequester() }
+  var spaceName by rememberSaveable { mutableStateOf(if (tv) watched?.channel?.spaceName ?: "" else "") }
   val space = spaceName.takeIf { it in spaces } ?: spaces.firstOrNull()
   // The same list while nothing changes, so the grid is not composed again.
   val columns = remember(visible, space) { visible.filter { it.channel.spaceName == space } }
@@ -135,6 +159,8 @@ fun GuideScreen(model: PlayerModel, onBack: () -> Unit, onWatch: () -> Unit) {
   }
   val searching = searchOpen && appliedQuery.isNotBlank()
   val closeSearch = { searchOpen = false; query = ""; appliedQuery = "" }
+  // From the grid of a whole day the app bar is far away for a remote control: Back goes there first.
+  BackHandler(enabled = cursor?.focused == true) { toolbar.requestFocus() }
   BackHandler(enabled = searchOpen) { closeSearch() }
   // Moves the now line, the past / on-air marks and the broadcast day.
   val now by produceState(System.currentTimeMillis() / 1000.0) {
@@ -182,7 +208,7 @@ fun GuideScreen(model: PlayerModel, onBack: () -> Unit, onWatch: () -> Unit) {
                 focusedIndicatorColor = Color.Transparent, unfocusedIndicatorColor = Color.Transparent,
               ),
               keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-              modifier = Modifier.fillMaxWidth().focusRequester(focus),
+              modifier = Modifier.fillMaxWidth().focusRequester(focus).tvTextField(),
             )
             return@TopAppBar
           }
@@ -193,7 +219,7 @@ fun GuideScreen(model: PlayerModel, onBack: () -> Unit, onWatch: () -> Unit) {
             Box {
               Text(
                 dayStart.format(dayFormat), style = MaterialTheme.typography.titleMedium,
-                modifier = Modifier.clip(MaterialTheme.shapes.small).clickable { dayMenu = true }.padding(horizontal = 4.dp, vertical = 2.dp),
+                modifier = Modifier.focusRequester(toolbar).clip(MaterialTheme.shapes.small).clickable { dayMenu = true }.padding(horizontal = 4.dp, vertical = 2.dp),
               )
               DropdownMenu(expanded = dayMenu, onDismissRequest = { dayMenu = false }) {
                 for (i in 0 until dayCount) {
@@ -211,9 +237,7 @@ fun GuideScreen(model: PlayerModel, onBack: () -> Unit, onWatch: () -> Unit) {
           }
         },
         navigationIcon = {
-          IconButton(onClick = if (searchOpen) closeSearch else onBack) {
-            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = if (searchOpen) "検索を終了" else "戻る")
-          }
+          BackButton(if (searchOpen) closeSearch else onBack, if (searchOpen) "検索を終了" else "戻る")
         },
         actions = {
           if (!searchOpen) {
@@ -221,8 +245,13 @@ fun GuideScreen(model: PlayerModel, onBack: () -> Unit, onWatch: () -> Unit) {
           }
           GenreButton(genre) { genre = it }
           if (!searchOpen) {
-            IconButton(onClick = { dayOffset = 0; scrollToNow() }) { Icon(Icons.Filled.AccessTime, contentDescription = "現在") }
+            IconButton(onClick = {
+              dayOffset = 0
+              if (cursor != null) cursor.time = now - today.toEpochSecond() else scrollToNow()
+            }) { Icon(Icons.Filled.AccessTime, contentDescription = "現在") }
           }
+          // The button below the grid is out of a remote control's reach.
+          if (tv) GuideGrabButton(model)
         },
       )
     },
@@ -257,18 +286,46 @@ fun GuideScreen(model: PlayerModel, onBack: () -> Unit, onWatch: () -> Unit) {
           }
         }
         GuideGrid(
-          model, columns, events, from, now, genre.takeIf { it >= 0 }, verticalScroll, Modifier.weight(1f),
+          model, columns, events, from, now, genre.takeIf { it >= 0 }, verticalScroll, Modifier.weight(1f), cursor, watched,
           onTune = { model.tune(it); onWatch() },
         ) { e, ev ->
           selected = e to ev
         }
       }
       HorizontalDivider()
-      GuideGrabStatus(model, Modifier.padding(horizontal = 12.dp, vertical = 6.dp))
+      if (cursor?.focused == true) {
+        // Short programmes have no room for their title in the grid.
+        Text(
+          cursor.title ?: "番組情報がありません",
+          style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis,
+          modifier = Modifier.padding(start = 12.dp, end = 12.dp, top = 8.dp),
+        )
+        Text(
+          (if (cursor.eventId != null) "決定: 番組の詳細・視聴" else "決定: このチャンネルを視聴") + "　　戻る: 日付・検索・ジャンルへ",
+          style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+          modifier = Modifier.padding(horizontal = 12.dp, vertical = 2.dp),
+        )
+      } else {
+        GuideGrabStatus(model, Modifier.padding(horizontal = 12.dp, vertical = 6.dp), buttons = !tv)
+      }
     }
   }
 
   selected?.let { (entry, event) ->
+    if (tv) {
+      Dialog(onDismissRequest = { selected = null }, DialogProperties(usePlatformDefaultWidth = false)) {
+        Surface(Modifier.width(680.dp).heightIn(max = 460.dp), shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surfaceContainerHigh) {
+          Box(Modifier.padding(top = 24.dp)) {
+            EventDetail(model, entry, event, connected = connected) {
+              model.tune(entry)
+              selected = null
+              onWatch()
+            }
+          }
+        }
+      }
+      return@let
+    }
     ModalBottomSheet(onDismissRequest = { selected = null }) {
       EventDetail(model, entry, event, connected = connected) {
         model.tune(entry)
@@ -289,15 +346,21 @@ private fun GuideGrid(
   genre: Int?,
   verticalScroll: androidx.compose.foundation.ScrollState,
   modifier: Modifier,
+  cursor: GuideCursor?,
+  watched: ChannelEntry?,
   onTune: (ChannelEntry) -> Unit,
   onSelect: (ChannelEntry, GuideEvent) -> Unit,
 ) {
+  val listState = rememberLazyListState()
+  if (cursor != null) {
+    GuideCursorPlacement(cursor, columns, events, dayStart, now, watched, verticalScroll, listState)
+  }
   val dayHeight = minuteHeight * (24 * 60)
   val showNow = now >= dayStart && now < dayStart + 24 * 3600
   // Only the channels on screen are composed: each one is a header over its column of events,
   // so they scroll sideways together. The time column and every event column share the vertical
   // scroll.
-  Row(modifier) {
+  Row(modifier.then(if (cursor != null) Modifier.guideKeys(cursor, columns, events, dayStart, onTune, onSelect) else Modifier)) {
     Column(Modifier.width(timeColumnWidth)) {
       Spacer(Modifier.width(timeColumnWidth).height(headerHeight).background(MaterialTheme.colorScheme.surfaceContainer))
       Column(Modifier.weight(1f).verticalScroll(verticalScroll)) {
@@ -313,12 +376,16 @@ private fun GuideGrid(
         }
       }
     }
-    LazyRow(Modifier.weight(1f).fillMaxHeight()) {
+    LazyRow(Modifier.weight(1f).fillMaxHeight(), state = listState) {
       itemsIndexed(columns, key = { _, e -> e.id }) { i, e ->
+        // Only the columns the cursor leaves and enters are composed again.
+        val marked by remember(cursor, i) { derivedStateOf { if (cursor?.focused == true && cursor.column == i) cursor.eventId else null } }
+        val markedColumn by remember(cursor, i) { derivedStateOf { cursor?.focused == true && cursor.column == i } }
         Column(Modifier.width(columnWidth).fillMaxHeight()) {
           Column(
-            Modifier.width(columnWidth).height(headerHeight).background(MaterialTheme.colorScheme.surfaceContainer)
-              .clickable { onTune(e) }.border(0.25.dp, MaterialTheme.colorScheme.outlineVariant),
+            Modifier.width(columnWidth).height(headerHeight)
+              .background(if (markedColumn) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainer)
+              .then(if (cursor == null) Modifier.clickable { onTune(e) } else Modifier).border(0.25.dp, MaterialTheme.colorScheme.outlineVariant),
             horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center,
           ) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -333,10 +400,10 @@ private fun GuideGrid(
                 val s = maxOf(ev.start, dayStart)
                 val en = minOf(ev.end, dayStart + 24 * 3600)
                 EventBlock(
-                  ev, past = ev.end <= now, onAir = ev.start <= now && now < ev.end, dimmed = genre != null && ev.genre != genre,
+                  ev, past = ev.end <= now, onAir = ev.start <= now && now < ev.end, dimmed = genre != null && ev.genre != genre, marked = ev.id == marked,
                   modifier = Modifier.offset(y = minuteHeight * ((s - dayStart) / 60).toFloat())
                     .width(columnWidth).height(maxOf(minuteHeight * ((en - s) / 60).toFloat(), 1.dp))
-                    .clickable { onSelect(e, ev) },
+                    .then(if (cursor == null) Modifier.clickable { onSelect(e, ev) } else Modifier),
                 )
               }
               if (showNow) {
@@ -353,21 +420,147 @@ private fun GuideGrid(
   }
 }
 
+// MARK: - Remote control
+
+/**
+ * The programme a remote control is on in the grid (TVs). The grid is one focus target that moves
+ * this itself: hundreds of focusable programmes in two scrolling directions would be slow, and the
+ * focus would jump to whichever is nearest rather than stay at the same time of day.
+ */
+private class GuideCursor {
+  var focused by mutableStateOf(false)
+  var column by mutableIntStateOf(0)
+  /** Seconds after the start of the broadcast day; stays while moving sideways and across days. */
+  var time by mutableDoubleStateOf(-1.0)
+  var eventId by mutableStateOf<Int?>(null)
+  var title by mutableStateOf<String?>(null)
+}
+
+/** Index of the programme at [time], else of the last one before it, else the first; -1 when there is none. */
+private fun eventIndex(events: List<GuideEvent>, time: Double): Int =
+  if (events.isEmpty()) -1 else events.indexOfLast { it.start <= time }.coerceAtLeast(0)
+
+/** Puts the cursor on the watched channel at the present time to begin with, and keeps it on screen. */
+@Composable
+private fun GuideCursorPlacement(
+  cursor: GuideCursor,
+  columns: List<ChannelEntry>,
+  events: List<List<GuideEvent>>,
+  dayStart: Double,
+  now: Double,
+  watched: ChannelEntry?,
+  verticalScroll: androidx.compose.foundation.ScrollState,
+  listState: LazyListState,
+) {
+  // The broadcast day changed the time of day only when it is not known yet.
+  LaunchedEffect(Unit) {
+    if (cursor.time < 0) {
+      cursor.time = (now - dayStart).coerceIn(0.0, 24 * 3600.0 - 1)
+      cursor.column = columns.indexOfFirst { it.id == watched?.id }.coerceAtLeast(0)
+    }
+  }
+  val density = LocalDensity.current
+  LaunchedEffect(cursor.column, cursor.time, columns, events, dayStart) {
+    val column = cursor.column.coerceIn(0, columns.size - 1)
+    cursor.column = column
+    val list = events.getOrNull(column).orEmpty()
+    val event = list.getOrNull(eventIndex(list, dayStart + cursor.time))
+    cursor.eventId = event?.id
+    cursor.title = event?.let {
+      val start = Instant.ofEpochSecond(it.start.toLong()).atZone(jst).format(timeFormat)
+      val end = Instant.ofEpochSecond(it.end.toLong()).atZone(jst).format(timeFormat)
+      "$start〜$end  ${it.title}"
+    }
+    launch {
+      val info = listState.layoutInfo
+      val shown = info.visibleItemsInfo.filter { it.offset >= info.viewportStartOffset && it.offset + it.size <= info.viewportEndOffset }
+      if (shown.isEmpty()) listState.scrollToItem(column)
+      else if (column < shown.first().index) listState.animateScrollToItem(column)
+      else if (column > shown.last().index) listState.animateScrollToItem(column - shown.size + 1)
+    }
+    if (event == null || verticalScroll.viewportSize == 0) return@LaunchedEffect
+    val minute = with(density) { minuteHeight.toPx() }
+    val margin = minute * 20
+    val top = (maxOf(event.start - dayStart, 0.0) / 60).toFloat() * minute
+    val bottom = (minOf(event.end - dayStart, 24 * 3600.0) / 60).toFloat() * minute
+    val viewport = verticalScroll.viewportSize
+    val value = verticalScroll.value
+    val target = when {
+      top < value + margin -> top - margin
+      bottom > value + viewport -> minOf(top - margin, bottom - viewport + margin / 2)
+      else -> return@LaunchedEffect
+    }
+    verticalScroll.animateScrollTo(target.toInt().coerceAtLeast(0))
+  }
+}
+
+@Composable
+private fun Modifier.guideKeys(
+  cursor: GuideCursor,
+  columns: List<ChannelEntry>,
+  events: List<List<GuideEvent>>,
+  dayStart: Double,
+  onTune: (ChannelEntry) -> Unit,
+  onSelect: (ChannelEntry, GuideEvent) -> Unit,
+): Modifier {
+  var okPressed by remember { mutableStateOf(false) }
+  return this
+    .then(Modifier.initialFocus())
+    .onFocusChanged { cursor.focused = it.isFocused }
+    .onKeyEvent { e ->
+      val list = events.getOrNull(cursor.column).orEmpty()
+      val i = eventIndex(list, dayStart + cursor.time)
+      val down = e.type == KeyEventType.KeyDown
+      fun goTo(event: GuideEvent) {
+        cursor.time = (event.start - dayStart).coerceIn(0.0, 24 * 3600.0 - 1)
+      }
+      when {
+        e.isOk -> {
+          // On release: pressing opens nothing yet that the release would then click.
+          if (down) okPressed = true
+          else if (okPressed) {
+            okPressed = false
+            val entry = columns.getOrNull(cursor.column) ?: return@onKeyEvent true
+            val event = list.getOrNull(i)
+            if (event != null) onSelect(entry, event) else onTune(entry)
+          }
+          true
+        }
+        e.key == Key.DirectionUp -> {
+          // Above the first programme: on to the tabs and the app bar.
+          if (i <= 0) return@onKeyEvent false
+          if (down) goTo(list[i - 1])
+          true
+        }
+        e.key == Key.DirectionDown -> {
+          if (down && i + 1 < list.size) goTo(list[i + 1])
+          true
+        }
+        e.key == Key.DirectionLeft || e.key == Key.DirectionRight -> {
+          if (down) cursor.column = (cursor.column + if (e.key == Key.DirectionLeft) -1 else 1).coerceIn(0, columns.size - 1)
+          true
+        }
+        else -> false
+      }
+    }
+    .focusable()
+}
+
 private fun genreColor(genre: Int?): Color {
   val hue = genre?.let { Genre.hues.getOrNull(it) } ?: return Color.Gray
   return Color.hsv(hue * 360f, 0.6f, 0.85f)
 }
 
 @Composable
-private fun EventBlock(ev: GuideEvent, past: Boolean, onAir: Boolean, dimmed: Boolean, modifier: Modifier) {
+private fun EventBlock(ev: GuideEvent, past: Boolean, onAir: Boolean, dimmed: Boolean, marked: Boolean, modifier: Modifier) {
   val base = MaterialTheme.colorScheme.surface
   Column(
     modifier
       // Not of the genre filtered for.
       .alpha(if (dimmed) 0.3f else 1f)
       .background(base)
-      .background(genreColor(ev.genre).copy(alpha = if (past) 0.10f else 0.28f))
-      .then(if (onAir) Modifier.border(1.5.dp, MaterialTheme.colorScheme.primary) else Modifier.border(0.25.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.5f)))
+      .background(genreColor(ev.genre).copy(alpha = if (marked) 0.6f else if (past) 0.10f else 0.28f))
+      .then(if (marked) Modifier.border(3.dp, Color.White) else if (onAir) Modifier.border(1.5.dp, MaterialTheme.colorScheme.primary) else Modifier.border(0.25.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.5f)))
       .padding(horizontal = 4.dp, vertical = 2.dp),
   ) {
     val alpha = if (past) 0.6f else 1f
@@ -491,12 +684,32 @@ private fun SearchResultRow(model: PlayerModel, e: ChannelEntry, ev: GuideEvent,
 @Composable
 private fun EventDetail(model: PlayerModel, entry: ChannelEntry, event: GuideEvent, connected: Boolean, onWatch: () -> Unit) {
   val full by produceState(initialValue = event, entry, event) { value = model.guideEvent(entry, event) ?: event }
+  if (LocalTv.current) {
+    // The button stays; Down goes on to the text, which then scrolls.
+    val scroll = rememberScrollState()
+    Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp).padding(bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+      EventHeading(model, entry, full, connected, onWatch)
+      Column(Modifier.weight(1f, fill = false).tvScroll(scroll, initialFocus = false).verticalScroll(scroll), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        EventText(full)
+      }
+    }
+    return
+  }
   // The text can be selected and copied, as in the Apple apps.
   SelectionContainer {
-  Column(
-    Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp).padding(bottom = 24.dp),
-    verticalArrangement = Arrangement.spacedBy(8.dp),
-  ) {
+    Column(
+      Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp).padding(bottom = 24.dp),
+      verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+      EventHeading(model, entry, full, connected, onWatch)
+      EventText(full)
+    }
+  }
+}
+
+@Composable
+private fun EventHeading(model: PlayerModel, entry: ChannelEntry, full: GuideEvent, connected: Boolean, onWatch: () -> Unit) {
+  Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
       StationLogo(model, entry.channel.originalNetworkId, entry.service.id, height = 18.dp)
       Text(
@@ -518,7 +731,13 @@ private fun EventDetail(model: PlayerModel, entry: ChannelEntry, event: GuideEve
       style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
     Text(full.title, style = MaterialTheme.typography.titleMedium)
-    Button(onClick = onWatch, enabled = connected) { Text("このチャンネルを視聴") }
+    Button(onClick = onWatch, enabled = connected, modifier = Modifier.initialFocus().tvFocusFrame(ButtonDefaults.shape)) { Text("このチャンネルを視聴") }
+  }
+}
+
+@Composable
+private fun EventText(full: GuideEvent) {
+  Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
     if (full.text.isNotEmpty()) Text(full.text, style = MaterialTheme.typography.bodyMedium)
     for ((heading, text) in full.extended) {
       Column {
@@ -529,12 +748,26 @@ private fun EventDetail(model: PlayerModel, entry: ChannelEntry, event: GuideEve
       }
     }
   }
+}
+
+/** Starts or stops a grab, from the app bar of a TV. */
+@Composable
+private fun GuideGrabButton(model: PlayerModel) {
+  val running by model.stateOf { it.grab?.running == true }
+  val canGrab by model.stateOf { it.connection == Connection.CONNECTED && it.scan?.running != true }
+  // One button whose icon changes: replacing it would lose the focus.
+  IconButton(onClick = { if (running) model.cancelEpgGrab() else model.startEpgGrab() }, enabled = running || canGrab) {
+    if (running) {
+      Icon(Icons.Filled.Close, contentDescription = "番組表の取得を中止")
+    } else {
+      Icon(Icons.Filled.Refresh, contentDescription = "番組表を取得")
+    }
   }
 }
 
 /** Acquisition status and the grab / cancel button (guide screen and settings). */
 @Composable
-fun GuideGrabStatus(model: PlayerModel, modifier: Modifier = Modifier) {
+fun GuideGrabStatus(model: PlayerModel, modifier: Modifier = Modifier, buttons: Boolean = true) {
   val grab by model.stateOf { it.grab }
   val canGrab by model.stateOf { it.connection == Connection.CONNECTED && it.scan?.running != true }
   val lastGrab by model.epgLastGrab.collectAsState()
@@ -552,7 +785,7 @@ fun GuideGrabStatus(model: PlayerModel, modifier: Modifier = Modifier) {
           style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis,
         )
       }
-      TextButton(onClick = model::cancelEpgGrab) { Text("中止") }
+      if (buttons) TextButton(onClick = model::cancelEpgGrab) { Text("中止") }
     } else {
       val problem = grab?.error ?: grab?.warning
       val text = problem
@@ -567,7 +800,7 @@ fun GuideGrabStatus(model: PlayerModel, modifier: Modifier = Modifier) {
         color = if (problem != null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
         modifier = Modifier.weight(1f),
       )
-      TextButton(
+      if (buttons) TextButton(
         onClick = model::startEpgGrab,
         enabled = canGrab && entries.isNotEmpty(),
       ) { Text("番組表を取得") }

@@ -19,6 +19,15 @@
   <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
   <uses-feature android:name="android.hardware.faketouch" android:required="false" />
 
+  <!-- Whether anything can pick a file (most TVs have nothing): the settings hide what needs it. -->
+  <queries>
+    <intent>
+      <action android:name="android.intent.action.OPEN_DOCUMENT" />
+      <category android:name="android.intent.category.OPENABLE" />
+      <data android:mimeType="*/*" />
+    </intent>
+  </queries>
+
   <!-- No backup or transfer of the app's data (servers, guide): it stays on the device, as the
        privacy policy says. -->
   <application
