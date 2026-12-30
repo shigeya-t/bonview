@@ -42,6 +42,12 @@ enum {
     TV_MATRIX_BT2020 = 2,
 };
 
+enum {
+    TV_FIELDS_PROGRESSIVE = 0,
+    TV_FIELDS_TOP_FIRST = 1,
+    TV_FIELDS_BOTTOM_FIRST = 2,
+};
+
 int tv_frame_width(const TVFrame *frame);
 int tv_frame_height(const TVFrame *frame);
 /// Plane 0 = Y (width × height), 1 = U, 2 = V (each (width+1)/2 × (height+1)/2).
@@ -50,6 +56,8 @@ const uint8_t *tv_frame_plane(const TVFrame *frame, int plane);
 int tv_frame_stride(const TVFrame *frame, int plane);
 /// TV_MATRIX_*: from the stream, else BT.601 up to 576 lines and BT.709 above.
 int tv_frame_matrix(const TVFrame *frame);
+/// TV_FIELDS_*: whether the frame is interlaced, and which field comes first.
+int tv_frame_fields(const TVFrame *frame);
 /// 1 when the values use the full 0–255 range (JPEG), 0 for video range (16–235).
 int tv_frame_full_range(const TVFrame *frame);
 void tv_frame_release(TVFrame *frame);

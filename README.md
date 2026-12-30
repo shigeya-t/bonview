@@ -423,7 +423,7 @@ Android 用のアプリを開発中です（Android 9 以降）。まだ Google 
 - 複数のサービスがあるチャンネルでは、チャンネルごとに前回見ていたサービスを選びます。
 - 番組表の取得は Apple 版と同じく、接続中の BonDriver の全チャンネルと、それが受信しないバンド（BS / CS など）を受信する別のサーバー（BonDriver）を回ります。別のサーバーの番組表は、そのサーバーに切り替えたときに表示されます。番組表の日付をタップすると、日付を選べます。番組の詳細では局ロゴを表示し、文字を選んでコピーできます。番組表の上の 🔍 で番組を検索し、絞り込みのボタンでジャンルを選べます（Apple 版と同じ）。
 - 「音声・字幕」タブで、音声（番組情報にある名前で表示）、二重音声（主 / 副 / 主+副）、字幕、音量を切り替えます。
-- 設定の「インターレース解除」で、オフ / 29.97p / 59.94p を選べます。29.97p は動きの滑らかさが落ちますが、処理が軽くなり、電池の減りと発熱が抑えられます。
+- 設定の「インターレース解除」で、オフ / 29.97p / 59.94p を選べます。解除は GPU で行います。29.97p は動きの滑らかさが落ちますが、GPU の処理が軽くなります。
 - 画面の下に広告（Google AdMob のバナー）を表示します。全画面表示とピクチャー・イン・ピクチャーでは表示しません。
 - 設定の「TSファイルを再生…」で、録画済みの `.ts` / `.m2ts` をサーバーの代わりに再生できます（字幕・番組情報・バックグラウンド再生・ピクチャー・イン・ピクチャーも使えます）。再生中にチャンネル一覧から放送局を選ぶと、サーバーに接続し直してそのチャンネルを選局します。
 - iCloud での共有、スクリーンショット、Wake on LAN はありません。
@@ -589,7 +589,7 @@ JDK 17 以降、Android SDK（platform 37）と NDK r30、[Swift SDK for Android
 cd android
 ./gradlew assembleDebug                      # app/build/outputs/apk/debug/app-debug.apk（arm64-v8a と x86_64）
 ./gradlew assembleDebug -Pabis=arm64-v8a     # 1 つの ABI だけ
-./gradlew assembleDebug -Pabis=arm64-v8a,armeabi-v7a   # 32 ビット ARM の端末用も入れる（インターレース解除が遅く、まだ試験用）
+./gradlew assembleDebug -Pabis=arm64-v8a,armeabi-v7a   # 32 ビット ARM の端末用も入れる（配布版にはまだ入れていない）
 ```
 
 - Gradle は、まず `scripts/build_android_native.sh` で Android 用の FFmpeg（`scripts/build_ffmpeg_android.sh`、macOS 版と同じ版・同じ構成の共有ライブラリ）と、Swift のコア（`BonDriver` / `TSCore` / `ChannelScan` / `PlaybackCore`）と JNI の層（`android/native`）をビルドし、APK に入れます。画面は Kotlin と Jetpack Compose です。

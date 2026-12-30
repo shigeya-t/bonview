@@ -138,7 +138,8 @@ import TSCore
         return ((CVPixelBufferGetWidth(pb), CVPixelBufferGetHeight(pb)), par)
     }
     #else
-    static func describe(_ f: VideoFrame) -> ((width: Int, height: Int), (Int, Int)?) {
+    static func describe(_ picture: VideoPicture) -> ((width: Int, height: Int), (Int, Int)?) {
+        let f = picture.frame
         // The planes are really there and as large as the frame says.
         #expect(f.plane(0) != nil && f.plane(1) != nil && f.plane(2) != nil)
         #expect(f.stride(0) >= f.width && f.stride(1) >= (f.width + 1) / 2)

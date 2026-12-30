@@ -463,16 +463,7 @@ final class Session: @unchecked Sendable {
         if renderer == nil { renderer = bvgl_create() }
         // The picture reaches the screen about a refresh after it is drawn.
         if let shown = player.presenter.pictureForDisplay(ahead: 1.0 / 60), shown.sequence != uploaded {
-            let f = shown.picture
-            if let y = f.plane(0), let u = f.plane(1), let v = f.plane(2) {
-                let matrix: Int32 = switch f.matrix {
-                case .bt601: Int32(BV_MATRIX_BT601)
-                case .bt709: Int32(BV_MATRIX_BT709)
-                case .bt2020: Int32(BV_MATRIX_BT2020)
-                }
-                bvgl_upload(renderer, y, Int32(f.stride(0)), u, Int32(f.stride(1)), v, Int32(f.stride(2)),
-                            Int32(f.width), Int32(f.height), Int32(f.displayWidth), matrix, f.isFullRange)
-            }
+            show(shown.picture)
             uploaded = shown.sequence
         } else if player.presenter.currentFrame() == nil, uploaded != -1 {
             // Cleared (disconnected): show black.
@@ -481,6 +472,34 @@ final class Session: @unchecked Sendable {
             uploaded = -1
         }
         bvgl_draw(renderer, width, height)
+    }
+
+    private func show(_ picture: VideoPicture) {
+        let f = picture.frame
+        let matrix: Int32 = switch f.matrix {
+        case .bt601: Int32(BV_MATRIX_BT601)
+        case .bt709: Int32(BV_MATRIX_BT709)
+        case .bt2020: Int32(BV_MATRIX_BT2020)
+        }
+        let field: Int32 = switch picture.field {
+        case nil: Int32(BV_FIELD_NONE)
+        case .top: Int32(BV_FIELD_TOP)
+        case .bottom: Int32(BV_FIELD_BOTTOM)
+        }
+        var current = BVFrame(f)
+        // The frames (and their planes) live as long as `picture`.
+        withExtendedLifetime(picture) {
+            withOptionalPointer(picture.previous.map { BVFrame($0) }) { previous in
+                withOptionalPointer(picture.next.map { BVFrame($0) }) { next in
+                    bvgl_show(renderer, &current, previous, next, field, picture.isSecondField,
+                              Int32(picture.displayWidth), matrix, f.isFullRange)
+                }
+            }
+        }
+    }
+
+    private func withOptionalPointer(_ frame: BVFrame?, _ body: (UnsafePointer<BVFrame>?) -> Void) {
+        if let frame { withUnsafePointer(to: frame) { body($0) } } else { body(nil) }
     }
 
     /// The current state (a copy).
@@ -492,6 +511,14 @@ final class Session: @unchecked Sendable {
         timer?.cancel()
         lock.withLock { generation += 1 }
         if let d = driver { d.release() }
+    }
+}
+
+private extension BVFrame {
+    init(_ f: VideoFrame) {
+        self.init(id: f.id, plane: (f.plane(0), f.plane(1), f.plane(2)),
+                  stride: (Int32(f.stride(0)), Int32(f.stride(1)), Int32(f.stride(2))),
+                  width: Int32(f.width), height: Int32(f.height))
     }
 }
 #endif
