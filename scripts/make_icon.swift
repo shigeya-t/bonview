@@ -1,5 +1,5 @@
 // Generates macOS/Resources/AppIcon.icns and the 1024px Resources/AppIcon.png, the full-bleed, opaque iOS app icon and the
-// layers of the Android adaptive icon for BonView.
+// layers of the Android adaptive icon and the Android TV home screen banner for BonView.
 //   swift scripts/make_icon.swift
 // Everything is drawn with CoreGraphics paths (no SF Symbols / third-party artwork).
 import AppKit
@@ -166,6 +166,86 @@ func androidLayer(_ layer: AndroidLayer, size: Int) -> Data {
     return NSBitmapImageRep(cgImage: ctx.makeImage()!).representation(using: .png, properties: [:])!
 }
 
+/// "BonView" in round strokes (no font, whose licence would come with the image). Baseline at y = 0,
+/// capitals 100 high, y downwards. Returns the outline's width.
+@discardableResult
+func addWordmark(to path: CGMutablePath) -> CGFloat {
+    let cap: CGFloat = 100, r: CGFloat = 33 // radius of the round lowercase letters
+    let xh = 2 * r, gap: CGFloat = 27
+    var x: CGFloat = 0
+    func line(_ points: [(CGFloat, CGFloat)]) { path.addLines(between: points.map { CGPoint(x: x + $0.0, y: -$0.1) }) }
+    // B: the lower bowl is the wider one.
+    let mid: CGFloat = 53
+    path.move(to: CGPoint(x: x, y: -mid))
+    path.addLine(to: CGPoint(x: x + 30, y: -mid))
+    path.addArc(center: CGPoint(x: x + 30, y: -(cap + mid) / 2), radius: (cap - mid) / 2, startAngle: .pi / 2, endAngle: -.pi / 2, clockwise: true)
+    path.addLine(to: CGPoint(x: x, y: -cap))
+    path.addLine(to: CGPoint(x: x, y: 0))
+    path.addLine(to: CGPoint(x: x + 34, y: 0))
+    path.addArc(center: CGPoint(x: x + 34, y: -mid / 2), radius: mid / 2, startAngle: .pi / 2, endAngle: -.pi / 2, clockwise: true)
+    x += 34 + mid / 2 + gap
+    // o
+    path.addEllipse(in: CGRect(x: x, y: -xh, width: xh, height: xh))
+    x += xh + gap
+    // n
+    line([(0, xh), (0, 0)])
+    path.move(to: CGPoint(x: x, y: -(xh - 28)))
+    path.addArc(center: CGPoint(x: x + 28, y: -(xh - 28)), radius: 28, startAngle: .pi, endAngle: 0, clockwise: false)
+    path.addLine(to: CGPoint(x: x + 56, y: 0))
+    x += 56 + gap - 6
+    // V
+    line([(0, cap), (40, 0), (80, cap)])
+    x += 80 + gap - 2
+    // i: the dot is a line of no length, round with the stroke's caps.
+    line([(0, xh), (0, 0)])
+    line([(0, cap), (0, cap - 0.01)])
+    x += gap
+    // e
+    path.move(to: CGPoint(x: x, y: -r))
+    path.addLine(to: CGPoint(x: x + xh, y: -r))
+    path.addArc(center: CGPoint(x: x + r, y: -r), radius: r, startAngle: 0, endAngle: .pi * 0.24, clockwise: true)
+    x += xh + gap - 4
+    // w
+    line([(0, xh), (22, 0), (44, xh), (66, 0), (88, xh)])
+    return x + 88
+}
+
+/// Android TV's home screen banner, 16:9 with the name in it (320 × 180 at xhdpi).
+func androidBanner(width: Int) -> Data {
+    let height = width * 9 / 16, px = CGFloat(width) / 320
+    let ctx = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0,
+                        space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)!
+    ctx.translateBy(x: 0, y: CGFloat(height))
+    ctx.scaleBy(x: px, y: -px)
+    ctx.saveGState()
+    // The icon body's 824 units across the width; the top of its gradient at the top.
+    ctx.scaleBy(x: 320.0 / 824, y: 320.0 / 824)
+    ctx.translateBy(x: -100, y: -100)
+    drawBackground(ctx)
+    ctx.restoreGState()
+    // The set (596 × 634 units with its antenna, centred on 512, 489) and the name, together centred.
+    let name = CGMutablePath()
+    let nameWidth = addWordmark(to: name)
+    let setScale: CGFloat = 0.142, nameScale: CGFloat = 0.27, stroke: CGFloat = 17, space: CGFloat = 18
+    let setWidth = 596 * setScale, total = setWidth + space + (nameWidth + stroke) * nameScale
+    let left = (320 - total) / 2
+    ctx.saveGState()
+    ctx.translateBy(x: left + setWidth / 2, y: 90)
+    ctx.scaleBy(x: setScale, y: setScale)
+    ctx.translateBy(x: -512, y: -489)
+    drawSet(ctx, shadowScale: setScale * px)
+    ctx.restoreGState()
+    ctx.translateBy(x: left + setWidth + space + stroke / 2 * nameScale, y: 90 + 50 * nameScale)
+    ctx.scaleBy(x: nameScale, y: nameScale)
+    ctx.addPath(name)
+    ctx.setLineCap(.round)
+    ctx.setLineJoin(.round)
+    ctx.setLineWidth(stroke)
+    ctx.setStrokeColor(rgb(0xFFFFFF))
+    ctx.strokePath()
+    return NSBitmapImageRep(cgImage: ctx.makeImage()!).representation(using: .png, properties: [:])!
+}
+
 let root = URL(fileURLWithPath: CommandLine.arguments.count > 1 ? CommandLine.arguments[1] : ".")
 let iconset = FileManager.default.temporaryDirectory.appendingPathComponent("AppIcon.iconset")
 try? FileManager.default.removeItem(at: iconset)
@@ -182,6 +262,12 @@ for (density, size) in [("mdpi", 108), ("hdpi", 162), ("xhdpi", 216), ("xxhdpi",
     for layer in AndroidLayer.allCases {
         try androidLayer(layer, size: size).write(to: dir.appendingPathComponent("ic_launcher_\(layer.rawValue).png"))
     }
+}
+// 1080p TVs are xhdpi, 4K ones xxxhdpi.
+for (density, width) in [("xhdpi", 320), ("xxxhdpi", 640)] {
+    let dir = root.appendingPathComponent("android/app/src/main/res/drawable-\(density)")
+    try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+    try androidBanner(width: width).write(to: dir.appendingPathComponent("tv_banner.png"))
 }
 let p = Process()
 p.executableURL = URL(fileURLWithPath: "/usr/bin/iconutil")
