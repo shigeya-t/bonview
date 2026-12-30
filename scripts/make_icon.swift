@@ -1,4 +1,5 @@
-// Generates macOS/Resources/AppIcon.icns and the 1024px Resources/AppIcon.png and the full-bleed, opaque iOS app icon for BonView.
+// Generates macOS/Resources/AppIcon.icns and the 1024px Resources/AppIcon.png, the full-bleed, opaque iOS app icon and the
+// layers of the Android adaptive icon for BonView.
 //   swift scripts/make_icon.swift
 // Everything is drawn with CoreGraphics paths (no SF Symbols / third-party artwork).
 import AppKit
@@ -21,7 +22,6 @@ func drawIcon(_ ctx: CGContext, size: CGFloat, fullBleed: Bool = false) {
         ctx.scaleBy(x: 1024 / 824, y: 1024 / 824)
         ctx.translateBy(x: -100, y: -100)
     }
-    let space = CGColorSpace(name: CGColorSpace.sRGB)!
 
     // macOS icon grid: 824×824 body with ~185 corner radius, centred, with a soft drop shadow.
     let body = CGRect(x: 100, y: 100, width: 824, height: 824)
@@ -39,6 +39,14 @@ func drawIcon(_ ctx: CGContext, size: CGFloat, fullBleed: Bool = false) {
     ctx.saveGState()
     ctx.addPath(bodyPath)
     ctx.clip()
+    drawBackground(ctx)
+    ctx.restoreGState()
+    drawSet(ctx)
+}
+
+/// The gradient and light behind the TV set; reaches past the body to whatever the clip allows.
+func drawBackground(_ ctx: CGContext) {
+    let space = CGColorSpace(name: CGColorSpace.sRGB)!
     let bg = CGGradient(colorsSpace: space, colors: [rgb(0x4C6BFF), rgb(0x2A2F9E), rgb(0x151A4F)] as CFArray,
                         locations: [0, 0.55, 1])!
     ctx.drawLinearGradient(bg, start: CGPoint(x: 300, y: 100), end: CGPoint(x: 724, y: 924), options: [.drawsBeforeStartLocation, .drawsAfterEndLocation])
@@ -46,8 +54,12 @@ func drawIcon(_ ctx: CGContext, size: CGFloat, fullBleed: Bool = false) {
     let gloss = CGGradient(colorsSpace: space, colors: [rgb(0xFFFFFF, 0.18), rgb(0xFFFFFF, 0)] as CFArray, locations: [0, 1])!
     ctx.drawRadialGradient(gloss, startCenter: CGPoint(x: 512, y: 120), startRadius: 0,
                            endCenter: CGPoint(x: 512, y: 120), endRadius: 620, options: [])
-    ctx.restoreGState()
+}
 
+/// The TV set. `monochrome`: a flat white silhouette (Android's themed icons tint its alpha), with the
+/// screen cut out. `shadowScale`: shadows are in pixels, whatever the context's scale.
+func drawSet(_ ctx: CGContext, monochrome: Bool = false, shadowScale: CGFloat = 1) {
+    let space = CGColorSpace(name: CGColorSpace.sRGB)!
     // Antenna.
     ctx.setLineCap(.round)
     ctx.setStrokeColor(rgb(0xFFFFFF))
@@ -64,27 +76,30 @@ func drawIcon(_ ctx: CGContext, size: CGFloat, fullBleed: Bool = false) {
     // Set body (white bezel) with shadow.
     let tv = CGRect(x: 214, y: 340, width: 596, height: 420)
     let tvPath = CGPath(roundedRect: tv, cornerWidth: 78, cornerHeight: 78, transform: nil)
-    ctx.saveGState()
-    ctx.setShadow(offset: CGSize(width: 0, height: 18), blur: 30, color: rgb(0x000000, 0.35))
-    ctx.addPath(tvPath)
-    ctx.setFillColor(rgb(0xF4F6FF))
-    ctx.fillPath()
-    ctx.restoreGState()
-
-    // Screen.
     let screen = tv.insetBy(dx: 38, dy: 38)
     let screenPath = CGPath(roundedRect: screen, cornerWidth: 46, cornerHeight: 46, transform: nil)
     ctx.saveGState()
+    if !monochrome { ctx.setShadow(offset: CGSize(width: 0, height: 18 * shadowScale), blur: 30 * shadowScale, color: rgb(0x000000, 0.35)) }
+    ctx.addPath(tvPath)
+    if monochrome { ctx.addPath(screenPath) }
+    ctx.setFillColor(rgb(0xF4F6FF))
+    ctx.fillPath(using: .evenOdd)
+    ctx.restoreGState()
+
+    // Screen.
+    ctx.saveGState()
     ctx.addPath(screenPath)
     ctx.clip()
-    let scr = CGGradient(colorsSpace: space, colors: [rgb(0x0B1030), rgb(0x23307A)] as CFArray, locations: [0, 1])!
-    ctx.drawLinearGradient(scr, start: CGPoint(x: screen.minX, y: screen.minY), end: CGPoint(x: screen.maxX, y: screen.maxY), options: [])
+    if !monochrome {
+        let scr = CGGradient(colorsSpace: space, colors: [rgb(0x0B1030), rgb(0x23307A)] as CFArray, locations: [0, 1])!
+        ctx.drawLinearGradient(scr, start: CGPoint(x: screen.minX, y: screen.minY), end: CGPoint(x: screen.maxX, y: screen.maxY), options: [])
+    }
 
     // Signal waves from the lower-left corner of the screen.
     let origin = CGPoint(x: screen.minX + 76, y: screen.maxY - 64)
     ctx.setLineWidth(30)
     for (i, r) in [CGFloat(78), 142, 206].enumerated() {
-        ctx.setStrokeColor(rgb(0x7FE3FF, 1 - CGFloat(i) * 0.22))
+        ctx.setStrokeColor(rgb(0x7FE3FF, monochrome ? 1 : 1 - CGFloat(i) * 0.22))
         ctx.addArc(center: origin, radius: r, startAngle: -.pi / 2 + 0.12, endAngle: -0.12, clockwise: false)
         ctx.strokePath()
     }
@@ -125,6 +140,32 @@ func png(_ size: Int, fullBleed: Bool = false) -> Data {
     return rep.representation(using: .png, properties: [:])!
 }
 
+enum AndroidLayer: String, CaseIterable { case background, foreground, monochrome }
+
+/// A layer of the Android adaptive icon: 108 dp square, of which the launcher's mask shows at most the
+/// middle 72 dp and always the middle 66 dp circle.
+func androidLayer(_ layer: AndroidLayer, size: Int) -> Data {
+    let ctx = CGContext(data: nil, width: size, height: size, bitsPerComponent: 8, bytesPerRow: 0,
+                        space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                        bitmapInfo: (layer == .background ? CGImageAlphaInfo.noneSkipLast : .premultipliedLast).rawValue)!
+    let dp = CGFloat(size) / 108
+    // Top-left origin, centred.
+    ctx.translateBy(x: CGFloat(size) / 2, y: CGFloat(size) / 2)
+    ctx.scaleBy(x: 1, y: -1)
+    if layer == .background {
+        // The icon body (824 wide, centred on 512, 512) covers the 72 dp a mask can show.
+        ctx.scaleBy(x: 72 * dp / 824, y: 72 * dp / 824)
+        ctx.translateBy(x: -512, y: -512)
+        drawBackground(ctx)
+    } else {
+        // The set with its antenna fits a circle of radius 360 around (512, 505): as large as the safe circle.
+        ctx.scaleBy(x: 33 * dp / 360, y: 33 * dp / 360)
+        ctx.translateBy(x: -512, y: -505)
+        drawSet(ctx, monochrome: layer == .monochrome, shadowScale: 33 * dp / 360)
+    }
+    return NSBitmapImageRep(cgImage: ctx.makeImage()!).representation(using: .png, properties: [:])!
+}
+
 let root = URL(fileURLWithPath: CommandLine.arguments.count > 1 ? CommandLine.arguments[1] : ".")
 let iconset = FileManager.default.temporaryDirectory.appendingPathComponent("AppIcon.iconset")
 try? FileManager.default.removeItem(at: iconset)
@@ -136,6 +177,12 @@ for base in [16, 32, 128, 256, 512] {
 let resources = root.appendingPathComponent("Resources")
 try png(1024).write(to: resources.appendingPathComponent("AppIcon.png"))
 try png(1024, fullBleed: true).write(to: root.appendingPathComponent("iOS/BonView/Assets.xcassets/AppIcon.appiconset/AppIcon.png"))
+for (density, size) in [("mdpi", 108), ("hdpi", 162), ("xhdpi", 216), ("xxhdpi", 324), ("xxxhdpi", 432)] {
+    let dir = root.appendingPathComponent("android/app/src/main/res/mipmap-\(density)")
+    for layer in AndroidLayer.allCases {
+        try androidLayer(layer, size: size).write(to: dir.appendingPathComponent("ic_launcher_\(layer.rawValue).png"))
+    }
+}
 let p = Process()
 p.executableURL = URL(fileURLWithPath: "/usr/bin/iconutil")
 p.arguments = ["-c", "icns", iconset.path, "-o", root.appendingPathComponent("macOS/Resources/AppIcon.icns").path]
