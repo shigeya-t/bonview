@@ -439,9 +439,7 @@ final class AppModel {
         state = .connecting
         generation += 1
         let gen = generation
-        scannedChannels = Preferences.scanResult(for: profile.id)
-        channelOrder = Preferences.channelOrder(for: profile.id)
-        hiddenEntries = Preferences.hiddenEntries(for: profile.id)
+        loadChannelList(for: profile.id)
         loadEPG(profile)
         let router = self.router
         driverQueue.async { [weak self] in
@@ -476,6 +474,13 @@ final class AppModel {
                 }
             }
         }
+    }
+
+    /// Shows the saved channel list of a server.
+    func loadChannelList(for id: UUID) {
+        scannedChannels = Preferences.scanResult(for: id)
+        channelOrder = Preferences.channelOrder(for: id)
+        hiddenEntries = Preferences.hiddenEntries(for: id)
     }
 
     func disconnect() {
@@ -518,9 +523,7 @@ final class AppModel {
             state = .idle
             currentProfileID = profiles.first?.id
             if let p = profiles.first {
-                scannedChannels = Preferences.scanResult(for: p.id)
-                channelOrder = Preferences.channelOrder(for: p.id)
-                hiddenEntries = Preferences.hiddenEntries(for: p.id)
+                loadChannelList(for: p.id)
                 loadEPG(p)
             } else {
                 scannedChannels = []

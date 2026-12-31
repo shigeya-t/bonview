@@ -1,5 +1,6 @@
 import AppKit
 import BonDriver
+import ChannelScan
 import MediaCore
 import SwiftUI
 import UniformTypeIdentifiers
@@ -72,6 +73,7 @@ private struct ServerSettings: View {
     @State private var selection: UUID?
     @State private var importing = false
     @State private var importError: String?
+    @State private var pendingSettings: SettingsFile?
 
     var body: some View {
         @Bindable var model = model
@@ -86,7 +88,10 @@ private struct ServerSettings: View {
                     Button { remove() } label: { Image(systemName: "minus") }.help("削除").disabled(selection == nil)
                     Spacer()
                     Button("読み込み…") { importing = true }
-                        .help("BonDriver_Proxy.ini / .conf を読み込む")
+                        .help("BonDriver_Proxy.ini / .conf、BonDriver_Tunnel の ini、BonView で書き出した設定を読み込む")
+                    ExportSettingsButton(title: "書き出し…")
+                        .help("サーバー（アドレスを含む）、チャンネルリスト、表示の設定を 1 つのファイルに保存する（番組表は含みません）。iPhone / iPad 版と Android 版でも読み込めます")
+                        .padding(.leading, 8)
                 }
                 .buttonStyle(.borderless)
                 .padding(6)
@@ -107,6 +112,7 @@ private struct ServerSettings: View {
         .alert("読み込めませんでした", isPresented: Binding(get: { importError != nil }, set: { if !$0 { importError = nil } })) {
             Button("OK") {}
         } message: { Text(importError ?? "") }
+        .settingsImportConfirmation($pendingSettings)
     }
 
     private func add() {
@@ -123,9 +129,13 @@ private struct ServerSettings: View {
 
     private func importConfig(_ result: Result<URL, Error>) {
         do {
-            let p = try ServerProfile.imported(from: try result.get())
-            model.profiles.append(p)
-            selection = p.id
+            switch try ServerProfile.imported(from: try result.get()) {
+            case .server(let p):
+                model.profiles.append(p)
+                selection = p.id
+            case .settings(let file):
+                pendingSettings = file
+            }
         } catch {
             importError = String(describing: error)
         }
