@@ -222,12 +222,18 @@ class PlayerModel(application: Application) : AndroidViewModel(application) {
 
   /**
    * The app was left, the screen turned off or the PiP window was closed: keep the sound going
-   * (`keepPlaying`, background playback) or release the tuner.
+   * (`keepPlaying`, background playback) or release the tuner; a file is paused.
    */
   fun leave(keepPlaying: Boolean) {
     visible = false
     if (keepPlaying && isPlaying) {
       setVideoVisible(false)
+    } else if (fileOpen) {
+      // It holds no tuner: paused, it is where it was on return.
+      active = false
+      setFilePaused(true)
+      setVideoVisible(false)
+      controls.stopService()
     } else {
       active = false
       controls.stopService()
@@ -238,7 +244,12 @@ class PlayerModel(application: Application) : AndroidViewModel(application) {
   /** Nothing shows the picture (playing in the background): decode the sound only. */
   fun setVideoVisible(visible: Boolean) = NativeCore.setVideoEnabled(session, visible)
 
-  /** Stop from the media controls; live TV can't pause, so the stream is released. */
+  /** Pause, where there is one: live TV can't, so the stream is released. */
+  fun pause() {
+    if (fileOpen) setFilePaused(true) else stopPlayback(byUser = true)
+  }
+
+  /** Stop: releases the stream and the tuner, or closes the file. */
   fun stopPlayback(byUser: Boolean) {
     if (!isPlaying) return
     if (byUser) userStopped = true
@@ -249,6 +260,11 @@ class PlayerModel(application: Application) : AndroidViewModel(application) {
 
   /** Play from the media controls or the stopped overlay. */
   fun play() {
+    if (fileOpen) {
+      // Left without background playback: it stays paused until the app is back.
+      if (active) setFilePaused(false)
+      return
+    }
     // Not from the background: a foreground service can't be started there to keep it playing.
     if (!visible) return
     active = true
@@ -304,6 +320,33 @@ class PlayerModel(application: Application) : AndroidViewModel(application) {
     NativeCore.playFile(session, fd, name.toByteArray(Charsets.UTF_8))
     return null
   }
+
+  // MARK: - Controls of a file
+
+  /** A recorded TS is open, playing or paused. */
+  val fileOpen: Boolean get() = _state.value.connection == SessionState.Connection.FILE
+
+  private fun file(command: FileCommand, value: Double = 0.0) = NativeCore.fileControl(session, command.ordinal, value)
+
+  fun setFilePaused(paused: Boolean) {
+    controls.resumeOnFocus = false
+    file(if (paused) FileCommand.PAUSE else FileCommand.PLAY)
+  }
+
+  /** The play / pause button. */
+  fun toggleFilePause() = setFilePaused(_state.value.file?.playResumes == false)
+
+  /** [scrubbing]: the seek bar is being dragged; end with a call without it. */
+  fun seekFile(seconds: Double, scrubbing: Boolean = false) = file(if (scrubbing) FileCommand.SCRUB else FileCommand.SEEK, seconds)
+
+  fun skipFileBack() = file(FileCommand.SKIP, -SKIP_BACK)
+
+  fun skipFileForward() = file(FileCommand.SKIP, SKIP_FORWARD)
+
+  /** 早送り / 早戻し. */
+  fun scanFile(forward: Boolean) = file(FileCommand.SCAN, if (forward) 1.0 else -1.0)
+
+  // MARK: - Channels
 
   /** Next / previous channel in the list (the BonDriver's channels before a scan). */
   fun stepChannel(delta: Int) {
@@ -774,6 +817,10 @@ class PlayerModel(application: Application) : AndroidViewModel(application) {
   }
 
   companion object {
+    /** Seconds the skip buttons of a file move by, as in the Apple apps. */
+    private const val SKIP_BACK = 10.0
+    private const val SKIP_FORWARD = 30.0
+
     const val autoGrabInterval = 6 * 3600 * 1000L
   }
 }

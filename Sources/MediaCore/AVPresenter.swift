@@ -48,6 +48,8 @@ public final class AVPresenter: @unchecked Sendable {
     /// Longest wait for the audio renderer before starting the clock anyway.
     private let maxStartWait = 3.0
     private var needsReanchor = false
+    /// The clock is held (a paused file); an anchor made meanwhile starts held too.
+    private var isPaused = false
     private var anchored = false
     private var hasAudio = false
     /// Below: presentation time (stream time + `offset`).
@@ -134,6 +136,16 @@ public final class AVPresenter: @unchecked Sendable {
         synchronizer.setRate(0, time: synchronizer.currentTime())
     }
 
+    /// Hold the clock, or let it go on from there (player queue).
+    public func setPaused(_ paused: Bool) {
+        lock.lock(); defer { lock.unlock() }
+        guard isPaused != paused else { return }
+        isPaused = paused
+        // A clock waiting for the output is started by `startIfReady`.
+        guard anchored, !startPending else { return }
+        synchronizer.setRate(paused ? 0 : 1, time: synchronizer.currentTime())
+    }
+
     /// Drop everything queued and stop the clock (channel change / discontinuity).
     public func flush() {
         lock.lock()
@@ -160,6 +172,9 @@ public final class AVPresenter: @unchecked Sendable {
         observeFlushes(of: renderer)
     }
 
+    /// The synchronizer's clock is stopped after `flush`: there is no output to let go of.
+    public func releaseOutput() {}
+
     /// Clear the picture too (tuner closed).
     public func clear() {
         flush()
@@ -171,6 +186,12 @@ public final class AVPresenter: @unchecked Sendable {
     public func currentFrame() -> CVPixelBuffer? {
         lock.lock(); defer { lock.unlock() }
         return frames.current(clock: anchored ? now : nil)
+    }
+
+    /// The time the display layer runs on (it only moves forward, also over a seek).
+    public var timebaseSeconds: Double {
+        lock.lock(); defer { lock.unlock() }
+        return now
     }
 
     private var now: Double { synchronizer.currentTime().seconds }
@@ -204,13 +225,13 @@ public final class AVPresenter: @unchecked Sendable {
         synchronizer.delaysRateChangeUntilHasSufficientMediaData = waits
         // Waiting: hold the clock at the anchor; `startIfReady` starts it after later enqueues.
         startPending = waits && isAudio
-        synchronizer.setRate(startPending ? 0 : 1, time: CMTime(seconds: anchorTime, preferredTimescale: 90000))
+        synchronizer.setRate(startPending || isPaused ? 0 : 1, time: CMTime(seconds: anchorTime, preferredTimescale: 90000))
     }
 
     /// Start a held clock once the audio renderer has enough data (or after `maxStartWait`).
     private func startIfReady(_ renderer: AVSampleBufferAudioRenderer) {
         lock.lock(); defer { lock.unlock() }
-        guard startPending, anchored, renderer === audioRenderer, let since = anchorWallTime else { return }
+        guard startPending, !isPaused, anchored, renderer === audioRenderer, let since = anchorWallTime else { return }
         let ready = renderer.hasSufficientMediaDataForReliablePlaybackStart
         let waited = Date().timeIntervalSince(since)
         guard ready || waited >= maxStartWait else { return }
@@ -231,8 +252,8 @@ public final class AVPresenter: @unchecked Sendable {
 
     // MARK: - Video
 
-    /// `seconds`: unwrapped stream time.
-    public func enqueueVideo(_ pb: CVPixelBuffer, seconds streamTime: Double) {
+    /// The format of `pb`, announcing a new display size.
+    private func updateVideoFormat(_ pb: CVPixelBuffer) -> CMVideoFormatDescription? {
         if videoFormat == nil || !CMVideoFormatDescriptionMatchesImageBuffer(videoFormat!, imageBuffer: pb) {
             var fmt: CMVideoFormatDescription?
             CMVideoFormatDescriptionCreateForImageBuffer(allocator: nil, imageBuffer: pb, formatDescriptionOut: &fmt)
@@ -246,7 +267,23 @@ public final class AVPresenter: @unchecked Sendable {
                 if changed { onVideoSizeChanged?(size) }
             }
         }
-        guard let fmt = videoFormat else { return }
+        return videoFormat
+    }
+
+    /// Shows `pb` at once while the clock is stopped (after `flush`).
+    public func presentStill(_ pb: CVPixelBuffer, seconds _: Double) {
+        guard let fmt = updateVideoFormat(pb) else { return }
+        lock.lock()
+        let t = now
+        frames.removeAll()
+        frames.append(pb, seconds: t, clock: nil)
+        lock.unlock()
+        enqueue(pb, format: fmt, at: t, immediately: true)
+    }
+
+    /// `seconds`: unwrapped stream time.
+    public func enqueueVideo(_ pb: CVPixelBuffer, seconds streamTime: Double) {
+        guard let fmt = updateVideoFormat(pb) else { return }
         lock.lock()
         var jumped = false
         if anchored && !hasAudio {
@@ -275,12 +312,21 @@ public final class AVPresenter: @unchecked Sendable {
         }
         lock.unlock()
         guard ok else { return }
+        enqueue(pb, format: fmt, at: t, immediately: false)
+    }
+
+    private func enqueue(_ pb: CVPixelBuffer, format fmt: CMVideoFormatDescription, at t: Double, immediately: Bool) {
         var timing = CMSampleTimingInfo(duration: .invalid, presentationTimeStamp: CMTime(seconds: t, preferredTimescale: 90000),
                                         decodeTimeStamp: .invalid)
         var sb: CMSampleBuffer?
         CMSampleBufferCreateReadyWithImageBuffer(allocator: nil, imageBuffer: pb, formatDescription: fmt,
                                                  sampleTiming: &timing, sampleBufferOut: &sb)
         guard let sb else { return }
+        if immediately, let list = CMSampleBufferGetSampleAttachmentsArray(sb, createIfNecessary: true), CFArrayGetCount(list) > 0 {
+            let attachments = unsafeBitCast(CFArrayGetValueAtIndex(list, 0), to: CFMutableDictionary.self)
+            CFDictionarySetValue(attachments, Unmanaged.passUnretained(kCMSampleAttachmentKey_DisplayImmediately).toOpaque(),
+                                 Unmanaged.passUnretained(kCFBooleanTrue).toOpaque())
+        }
         let renderer = displayLayer.sampleBufferRenderer
         if renderer.status == .failed { renderer.flush() }
         renderer.enqueue(sb)

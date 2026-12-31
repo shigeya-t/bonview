@@ -106,6 +106,44 @@ final class ManualAudioOutput: AudioOutput, @unchecked Sendable {
         #expect(presenter.currentFrame() == 4)
     }
 
+    @Test func pauseHoldsTheClockAndTheSamples() {
+        presenter.setExpectsAudio(true)
+        presenter.latency = 0
+        audio(at: 10, seconds: 1)
+        #expect(out.pull(4800).allSatisfy { $0 == 0.5 })
+        out.heard = 4800
+        #expect(near(presenter.clockSeconds, 10.1))
+        presenter.setPaused(true)
+        #expect(out.pull(24000).allSatisfy { $0 == 0 })
+        out.heard = 28800
+        #expect(near(presenter.clockSeconds, 10.1))
+        #expect(near(presenter.bufferedSeconds, 0.9))
+        // What is heard lags behind the callbacks by a varying amount: the clock does not sway with it.
+        let held = presenter.clockSeconds
+        out.heard = 27000
+        #expect(presenter.clockSeconds == held)
+        out.heard = 28800
+        // Goes on where it was, without having run dry.
+        presenter.setPaused(false)
+        #expect(out.pull(4800).allSatisfy { $0 == 0.5 })
+        out.heard = 33600
+        #expect(near(presenter.clockSeconds, 10.2))
+        #expect(presenter.underruns == 0)
+    }
+
+    @Test func stillIsShownAtOnceWithoutAClock() {
+        presenter.setExpectsAudio(true)
+        audio(at: 10, seconds: 1)
+        presenter.enqueueVideo(1, seconds: 10.5)
+        presenter.presentStill(2, seconds: 500)
+        #expect(presenter.clockSeconds == nil)
+        #expect(presenter.pictureForDisplay()?.picture == 2)
+        #expect(out.stopped == 1)
+        // Playing on starts the clock anew.
+        audio(at: 500, seconds: 1)
+        #expect(near(presenter.clockSeconds, 499.6))
+    }
+
     @Test func underrunStopsTheClockUntilTheNextAudio() {
         presenter.setExpectsAudio(true)
         audio(at: 10)

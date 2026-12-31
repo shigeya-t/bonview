@@ -150,7 +150,7 @@ struct SettingsScreen: View {
             let url = try result.get()
             switch kind {
             case .tsFile:
-                // Played straight from the picked location (TSFileSource holds the security scope).
+                // Played straight from the picked location (`TSFile` holds the security scope).
                 model.openFile(url)
                 dismiss()
             case .config:

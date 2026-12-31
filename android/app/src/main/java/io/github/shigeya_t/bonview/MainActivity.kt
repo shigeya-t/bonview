@@ -61,9 +61,9 @@ class MainActivity : ComponentActivity() {
         onVideoBounds = { videoBounds.value = it },
       )
     }
-    // Watching TV: keep the screen on while connected or playing a file (as on iOS), not while stopped.
+    // Watching TV: keep the screen on while connected or playing a file (as on iOS), not while stopped or paused.
     lifecycleScope.launch {
-      model.state.map { it.connection == Connection.CONNECTED || it.connection == Connection.FILE }.distinctUntilChanged().collect { on ->
+      model.state.map { (it.connection == Connection.CONNECTED || it.connection == Connection.FILE) && !it.isPaused }.distinctUntilChanged().collect { on ->
         if (on) {
           window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         } else {
@@ -124,7 +124,7 @@ class MainActivity : ComponentActivity() {
   // MARK: - Picture in picture
 
   /** Leaving the app while playing shows the picture in a PiP window (with background playback, as on iOS). */
-  private fun autoPip(): Boolean = pipSupported && model.backgroundPlayback.value && model.isPlaying
+  private fun autoPip(): Boolean = pipSupported && model.backgroundPlayback.value && model.isPlaying && !model.state.value.isPaused
 
   private fun enterPip() {
     if (!pipSupported) return
@@ -134,7 +134,7 @@ class MainActivity : ComponentActivity() {
 
   private fun updatePip() {
     val s = model.state.value
-    val key = "${aspectRatio(s)}|${s.connection}|${autoPip()}|${videoBounds.value}"
+    val key = "${aspectRatio(s)}|${s.connection}|${s.isPaused}|${s.file?.canSeek}|${autoPip()}|${videoBounds.value}"
     if (key == lastPipKey) return
     lastPipKey = key
     runCatching { setPictureInPictureParams(pipParams()) }
@@ -146,7 +146,16 @@ class MainActivity : ComponentActivity() {
     fun action(icon: Int, title: String, action: String, enabled: Boolean = true) =
       RemoteAction(Icon.createWithResource(this, icon), title, title, MediaControls.actionIntent(this, action))
         .apply { isEnabled = enabled }
-    val actions = listOf(
+    val file = s.file
+    val actions = if (file != null) listOf(
+      action(R.drawable.ic_skip_back, "10秒戻る", MediaControls.ACTION_SKIP_BACK, file.canSeek),
+      if (file.isPaused) {
+        action(R.drawable.ic_play, "再生", MediaControls.ACTION_PLAY)
+      } else {
+        action(R.drawable.ic_pause, "一時停止", MediaControls.ACTION_PAUSE)
+      },
+      action(R.drawable.ic_skip_forward, "30秒進む", MediaControls.ACTION_SKIP_FORWARD, file.canSeek),
+    ) else listOf(
       action(R.drawable.ic_skip_previous, "前のチャンネル", MediaControls.ACTION_PREVIOUS, connected),
       if (model.isPlaying) {
         action(R.drawable.ic_stop, "停止", MediaControls.ACTION_STOP)

@@ -18,6 +18,7 @@ struct ContentView: View {
                               onLayout: { [model] in model.videoHostDidLayout($0) })
                     CaptionLayers(model)
                     PlayerStateOverlay(openSettings: { openSettings() })
+                    FileScanBadge()
                     noticeOverlay
                 }
                 .frame(minWidth: 320, minHeight: 180)
@@ -28,10 +29,15 @@ struct ContentView: View {
                 }
             }
             if !model.chromeHidden {
+                if model.isFileOpen {
+                    Divider()
+                    FileControlBar()
+                }
                 Divider()
                 StatusBar()
             }
         }
+        .background { if model.isFileOpen { FileShortcuts() } }
         .toolbar(model.chromeHidden ? .hidden : .automatic, for: .windowToolbar)
         .navigationTitle(model.channelTitle)
         .sheet(isPresented: $model.showScanSheet) {
@@ -110,6 +116,24 @@ struct ContentView: View {
             .allowsHitTesting(false)
             .transition(.opacity)
         }
+    }
+}
+
+/// The keys for a recorded file. Not on the buttons of `FileControlBar`: those are gone while the
+/// controls are hidden in full screen, and the first key pressed then has to work too.
+private struct FileShortcuts: View {
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        Group {
+            Button("再生 / 一時停止") { model.toggleFilePause() }.keyboardShortcut(.space, modifiers: [])
+            Button("10秒戻る") { model.skipFile(by: -FileSkip.back) }.keyboardShortcut(.leftArrow, modifiers: [])
+            Button("30秒進む") { model.skipFile(by: FileSkip.forward) }.keyboardShortcut(.rightArrow, modifiers: [])
+            Button("早戻し") { model.scanFile(forward: false) }.keyboardShortcut(.leftArrow, modifiers: .shift)
+            Button("早送り") { model.scanFile(forward: true) }.keyboardShortcut(.rightArrow, modifiers: .shift)
+        }
+        .opacity(0)
+        .accessibilityHidden(true)
     }
 }
 

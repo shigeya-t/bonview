@@ -164,6 +164,15 @@ public final class TSDemuxer {
         onEventChanged?(nil, nil)
     }
 
+    /// The input goes on somewhere else in the same recording (a seek): drop what is half received
+    /// but keep the tables, so playback goes on without waiting for them. Not from a callback.
+    public func skip() {
+        splitter.reset()
+        sections.removeAll()
+        for pid in pes.keys { pes[pid]?.reset() }
+        lastCC.removeAll()
+    }
+
     public func feed(_ data: Data) {
         stats.bytes += Int64(data.count)
         splitter.split(data) { handle($0) }

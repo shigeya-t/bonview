@@ -32,6 +32,8 @@ object NativeCore {
   @JvmStatic external fun setDeinterlace(session: Long, mode: Int)
   /** Off in the background: audio and captions continue; back on, video waits for a key frame. */
   @JvmStatic external fun setVideoEnabled(session: Long, on: Boolean)
+  /** Controls the recorded TS that is open: [command] is a [FileCommand]'s ordinal, [value] its seconds or direction. */
+  @JvmStatic external fun fileControl(session: Long, command: Int, value: Double)
   /** The caption and superimpose planes shown now (Media.swift `CaptionPayload`). */
   @JvmStatic external fun captions(session: Long): ByteArray?
   /** PNG of a service's broadcaster logo; `onid` < 0: any network. */
@@ -62,4 +64,17 @@ object NativeCore {
   /** A service name (UTF-8) → `{homepage?, search?}` JSON (StationLinks.swift). */
   @JvmStatic external fun stationLinks(name: ByteArray): ByteArray?
   @JvmStatic external fun ffmpegVersion(): String
+}
+
+/** What [NativeCore.fileControl] does (FilePlayback.swift `FileCommand`, in the same order). */
+enum class FileCommand {
+  PAUSE, PLAY,
+  /** To a position (seconds). */
+  SEEK,
+  /** The same while the seek bar is dragged: only pictures, until a [SEEK]. */
+  SCRUB,
+  /** By so many seconds. */
+  SKIP,
+  /** 早送り, or 早戻し with a negative value; again: faster. */
+  SCAN,
 }

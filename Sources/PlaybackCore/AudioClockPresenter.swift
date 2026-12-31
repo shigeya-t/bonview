@@ -66,6 +66,11 @@ public final class AudioClockPresenter<Picture>: @unchecked Sendable {
     private var anchorFrame: Int64 = 0
     private var anchorNanos: Int64 = 0
     private var hasAudio = false
+    /// When playback was paused; nil while it is not.
+    private var pausedNanos: Int64?
+    /// The audio clock while paused. The output's timestamps go on evenly but the silence is counted
+    /// a callback at a time, so a clock worked out from them would sway by that much.
+    private var heldClock: Double?
 
     private typealias Entry = (seconds: Double, picture: Picture)
     private var queued: [Entry] = []
@@ -142,20 +147,35 @@ public final class AudioClockPresenter<Picture>: @unchecked Sendable {
         guard anchored else { return nil }
         switch source {
         case .monotonic:
-            return anchorTime + Double(monotonicNanoseconds() - anchorNanos) / 1e9
+            return anchorTime + Double((pausedNanos ?? monotonicNanoseconds()) - anchorNanos) / 1e9
         case .audio:
+            if pausedNanos != nil, let heldClock { return heldClock }
             guard let output, outputRate > 0, let ts = output.timestamp() else { return nil }
             let rate = Double(outputRate)
             // Extrapolated from the output's last timestamp, but never past what it has been given.
             let heard = min(Double(ts.frame) + Double(monotonicNanoseconds() - ts.nanoseconds) * rate / 1e9,
                             Double(renderedFrames))
-            return anchorTime + (heard - Double(anchorFrame)) / rate
+            let clock = anchorTime + (heard - Double(anchorFrame)) / rate
+            if pausedNanos != nil { heldClock = clock }
+            return clock
         }
     }
 
     /// Stream time just after the last queued sample.
     private func writeEndLocked() -> Double {
         anchorTime + Double(renderedFrames + Int64(ringCount) - anchorFrame) / Double(max(outputRate, 1))
+    }
+
+    /// Paused, the output goes on with silence that the clock does not count.
+    public func setPaused(_ paused: Bool) {
+        lock.withLock {
+            guard paused != (pausedNanos != nil) else { return }
+            let now = monotonicNanoseconds()
+            if let since = pausedNanos { anchorNanos += now - since }
+            pausedNanos = paused ? now : nil
+            heldClock = nil
+            if paused { _ = clockLocked() } // holds it
+        }
     }
 
     // MARK: - Audio
@@ -204,6 +224,7 @@ public final class AudioClockPresenter<Picture>: @unchecked Sendable {
                 ringCount = 0
                 source = .audio
                 anchored = true
+                heldClock = nil
                 anchorFrame = renderedFrames
                 anchorTime = t - _latency
                 appendSilenceLocked(Int(_latency * rate))
@@ -251,6 +272,13 @@ public final class AudioClockPresenter<Picture>: @unchecked Sendable {
         lock.lock(); defer { lock.unlock() }
         guard id == outputID, let ring else {
             buffer.update(repeating: 0, count: frames * 2)
+            return
+        }
+        if pausedNanos != nil {
+            buffer.update(repeating: 0, count: frames * 2)
+            renderedFrames += Int64(frames)
+            // The samples still queued are heard that much later.
+            anchorFrame += Int64(frames)
             return
         }
         let n = min(frames, ringCount)
@@ -337,7 +365,7 @@ public final class AudioClockPresenter<Picture>: @unchecked Sendable {
                     anchored = true
                     source = .monotonic
                     anchorTime = t - _latency
-                    anchorNanos = monotonicNanoseconds()
+                    anchorNanos = pausedNanos ?? monotonicNanoseconds()
                 }
             }
             // Decoders deliver pictures in presentation order; keep the queue sorted anyway.
@@ -353,6 +381,41 @@ public final class AudioClockPresenter<Picture>: @unchecked Sendable {
                 queued.removeFirst(queued.count - queueLimit)
             }
         }
+    }
+
+    /// Shows `picture` now, instead of what the clock would choose, and closes the audio output:
+    /// nothing is heard until playback goes on, which opens a new one.
+    public func presentStill(_ picture: Picture, seconds t: Double) {
+        let size = pictureSize(picture)
+        var sizeChanged = false
+        let old = releasing { dropped -> AudioOutput? in
+            sizeChanged = videoSize != size
+            videoSize = size
+            anchored = false
+            dropped += queued
+            queued.removeAll()
+            if let displayed { dropped.append(displayed) }
+            displayed = (t, picture)
+            sequence += 1
+            return takeOutputLocked()
+        }
+        old?.stop()
+        if sizeChanged { onVideoSizeChanged?(size) }
+    }
+
+    /// Closes the audio output; the next audio opens a new one.
+    public func releaseOutput() {
+        lock.withLock { () -> AudioOutput? in
+            anchored = false
+            return takeOutputLocked()
+        }?.stop()
+    }
+
+    /// The output, to be stopped without the lock.
+    private func takeOutputLocked() -> AudioOutput? {
+        defer { output = nil; outputRate = 0 }
+        outputID += 1
+        return output
     }
 
     /// The picture to show at the next display refresh, `ahead` seconds from now (the time until
@@ -412,9 +475,7 @@ public final class AudioClockPresenter<Picture>: @unchecked Sendable {
             displayed = nil
             videoSize = nil
             sequence += 1
-            outputID += 1
-            defer { output = nil; outputRate = 0 }
-            return output
+            return takeOutputLocked()
         }
         old?.stop()
     }

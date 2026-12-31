@@ -17,9 +17,10 @@ public struct PCRPacer {
     public var hasPCR: Bool { pcrPID != nil }
 
     private var splitter = TSPacketSplitter()
-    private var pcrPID: UInt16?
+    /// The PID followed, and its last PCR (seconds).
+    public private(set) var pcrPID: UInt16?
     private var base: (pcr: Double, wall: Double)?
-    private var lastPCR: Double?
+    public private(set) var lastPCR: Double?
 
     public init() {}
 

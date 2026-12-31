@@ -26,6 +26,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -59,6 +60,7 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
@@ -66,6 +68,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -178,12 +181,26 @@ fun PlayerScreen(
         modifier = Modifier.fillMaxSize(),
       )
       VideoOverlay(state, model, localNetwork, onRequestLocalNetwork, Modifier.align(Alignment.Center))
+      FileScanBadge(state.file, Modifier.align(Alignment.TopStart))
       if (controlsVisible) {
         FullScreenInfo(state, exitFullScreen, Modifier.align(Alignment.TopCenter))
-        FullScreenControls(
-          state, model, playing, muted, showCaptions, onPictureInPicture, onGuide, onSettings, keepShowing,
+        Column(
           Modifier.align(Alignment.BottomCenter).windowInsetsPadding(WindowInsets.safeDrawing).padding(bottom = 16.dp),
-        )
+          horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+          state.file?.let {
+            CompositionLocalProvider(LocalContentColor provides Color.White) {
+              FileControls(
+                it, model,
+                Modifier.widthIn(max = 640.dp).background(Color.Black.copy(alpha = 0.55f), MaterialTheme.shapes.large),
+                onUse = keepShowing,
+              )
+            }
+          }
+          FullScreenControls(
+            state, model, playing, muted, showCaptions, onPictureInPicture, onGuide, onSettings, keepShowing, Modifier,
+          )
+        }
       }
     }
     return
@@ -209,8 +226,10 @@ fun PlayerScreen(
         modifier = Modifier.fillMaxSize(),
       )
       VideoOverlay(state, model, localNetwork, onRequestLocalNetwork, Modifier.align(Alignment.Center))
+      FileScanBadge(state.file, Modifier.align(Alignment.TopStart))
       // Live TV can't pause: stop releases the stream and the tuner; the overlay's 再生 connects again.
-      if (buttonVisible && playing) {
+      // A file has its own controls under the picture.
+      if (buttonVisible && playing && state.file == null) {
         IconButton(
           onClick = { model.stopPlayback(byUser = true) },
           modifier = Modifier.align(Alignment.BottomStart).padding(4.dp).size(40.dp)
@@ -281,6 +300,7 @@ fun PlayerScreen(
           Box(Modifier.weight(1f).fillMaxWidth().background(Color.Black), contentAlignment = Alignment.Center) {
             picture(Modifier.aspectRatio(16f / 9f))
           }
+          state.file?.let { FileControls(it, model) }
           if (profiles.isNotEmpty()) {
             ProgramInfo(state, model)
             ServiceChips(state, model)
@@ -303,6 +323,7 @@ fun PlayerScreen(
     }
     Column(Modifier.padding(padding).fillMaxSize()) {
       picture(Modifier.fillMaxWidth().aspectRatio(16f / 9f))
+      state.file?.let { FileControls(it, model) }
       if (profiles.isEmpty()) {
         noServer()
         return@Column
@@ -353,8 +374,8 @@ private fun FullScreenInfo(state: SessionState, onExit: () -> Unit, modifier: Mo
 }
 
 /**
- * The buttons of full screen, at the bottom (iOS: ControlBar): channel up / down, stop or play,
- * mute, captions, picture in picture, guide and settings. [onUse] keeps the controls on screen.
+ * The buttons of full screen, at the bottom (iOS: ControlBar): channel up / down, stop or play
+ * (not for a file, which has [FileControls] above them), mute, captions, picture in picture, guide and settings. [onUse] keeps the controls on screen.
  */
 @Composable
 private fun FullScreenControls(
@@ -380,15 +401,17 @@ private fun FullScreenControls(
     modifier.background(Color.Black.copy(alpha = 0.55f), CircleShape).padding(horizontal = 8.dp),
     verticalAlignment = Alignment.CenterVertically,
   ) {
-    button(Icons.Filled.KeyboardArrowUp, "前のチャンネル", hasChannels) { model.stepChannel(-1) }
-    button(Icons.Filled.KeyboardArrowDown, "次のチャンネル", hasChannels) { model.stepChannel(1) }
-    // Live TV can't pause: stop releases the stream and the tuner, play connects again.
-    if (playing) {
-      button(Icons.Filled.Stop, "停止") { model.stopPlayback(byUser = true) }
-    } else {
-      button(Icons.Filled.PlayArrow, "再生") { model.play() }
+    if (state.file == null) {
+      button(Icons.Filled.KeyboardArrowUp, "前のチャンネル", hasChannels) { model.stepChannel(-1) }
+      button(Icons.Filled.KeyboardArrowDown, "次のチャンネル", hasChannels) { model.stepChannel(1) }
+      // Live TV can't pause: stop releases the stream and the tuner, play connects again.
+      if (playing) {
+        button(Icons.Filled.Stop, "停止") { model.stopPlayback(byUser = true) }
+      } else {
+        button(Icons.Filled.PlayArrow, "再生") { model.play() }
+      }
+      Spacer(Modifier.width(16.dp))
     }
-    Spacer(Modifier.width(16.dp))
     button(if (muted) Icons.AutoMirrored.Filled.VolumeOff else Icons.AutoMirrored.Filled.VolumeUp, if (muted) "消音を解除" else "消音") {
       model.toggleMute()
     }
@@ -729,7 +752,7 @@ private fun ServerBar(state: SessionState, model: PlayerModel, onSettings: () ->
   var open by remember { mutableStateOf(false) }
   val (color, text) = when (state.connection) {
     Connection.CONNECTED -> Color(0xFF34C759) to "接続済み"
-    Connection.FILE -> Color(0xFF34C759) to "ファイル再生中"
+    Connection.FILE -> if (state.isPaused) Color(0xFFFF9500) to "一時停止中" else Color(0xFF34C759) to "ファイル再生中"
     Connection.CONNECTING -> Color(0xFFFF9500) to "接続中…"
     Connection.FAILED -> MaterialTheme.colorScheme.error to "接続エラー"
     Connection.IDLE -> Color.Gray to if (stopped) "停止中" else "未接続"

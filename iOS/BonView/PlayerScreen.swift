@@ -45,6 +45,7 @@ struct PlayerScreen: View {
                     HStack(spacing: 0) {
                         VStack(spacing: 0) {
                             pictureSlot.frame(maxHeight: .infinity)
+                            FileControlBar()
                             ControlBar(sheet: $sheet, isFullScreen: false, toggleFullScreen: enterFullScreen)
                         }
                         Divider()
@@ -58,6 +59,7 @@ struct PlayerScreen: View {
                 } else {
                     VStack(spacing: 0) {
                         pictureSlot.aspectRatio(16 / 9, contentMode: .fit)
+                        FileControlBar()
                         ControlBar(sheet: $sheet, isFullScreen: false, toggleFullScreen: enterFullScreen)
                         Divider()
                         PanelView(openSettings: { sheet = .settings })
@@ -113,6 +115,7 @@ struct PlayerScreen: View {
                 CaptionLayers(model)
             }
             PlayerStateOverlay(openSettings: { sheet = .settings })
+            FileScanBadge()
         }
         .clipped()
     }
@@ -130,6 +133,14 @@ struct PlayerScreen: View {
                                                    startPoint: .top, endPoint: .bottom)
                                         .ignoresSafeArea())
                     Spacer()
+                    if model.isFileOpen {
+                        FileControlBar(onInteraction: { scheduleHide() })
+                            .frame(maxWidth: 640)
+                            .background(.black.opacity(0.55), in: RoundedRectangle(cornerRadius: 16))
+                            .environment(\.colorScheme, .dark)
+                            .padding(.horizontal)
+                            .padding(.bottom, 8)
+                    }
                     ControlBar(sheet: $sheet, isFullScreen: true, toggleFullScreen: exitFullScreen,
                                onInteraction: { scheduleHide() })
                         .background(.black.opacity(0.55), in: Capsule())
@@ -303,11 +314,14 @@ struct ControlBar: View {
     var body: some View {
         // Buttons shrink from 44 to 28 points so the bar fits a narrow iPhone (393 points) in portrait.
         HStack(spacing: 0) {
-            button("前のチャンネル", "chevron.up") { model.stepChannel(-1) }
-                .disabled(model.spaces.isEmpty)
-            button("次のチャンネル", "chevron.down") { model.stepChannel(1) }
-                .disabled(model.spaces.isEmpty)
-            playStopButton
+            // A file has its own buttons (`FileControlBar`).
+            if !model.isFileOpen {
+                button("前のチャンネル", "chevron.up") { model.stepChannel(-1) }
+                    .disabled(model.spaces.isEmpty)
+                button("次のチャンネル", "chevron.down") { model.stepChannel(1) }
+                    .disabled(model.spaces.isEmpty)
+                playStopButton
+            }
             Spacer(minLength: 0)
             button(model.isMuted ? "消音を解除" : "消音", model.isMuted ? "speaker.slash.fill" : "speaker.wave.2.fill") {
                 model.isMuted.toggle()
@@ -352,23 +366,16 @@ struct ControlBar: View {
 
     private static let minButtonWidth: CGFloat = 28
 
-    private var isPlaying: Bool {
-        switch model.state {
-        case .connecting, .connected, .playingFile: return true
-        case .idle, .failed: return false
-        }
-    }
-
     /// Live TV cannot pause: stop releases the stream (and the tuner), play connects again.
     private var playStopButton: some View {
-        button(isPlaying ? "停止" : "再生", isPlaying ? "stop.fill" : "play.fill") {
-            if isPlaying {
+        button(model.isActive ? "停止" : "再生", model.isActive ? "stop.fill" : "play.fill") {
+            if model.isActive {
                 model.disconnect()
             } else {
                 model.connect()
             }
         }
-        .disabled(!isPlaying && model.currentProfile == nil)
+        .disabled(!model.isActive && model.currentProfile == nil)
     }
 }
 
