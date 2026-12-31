@@ -75,6 +75,10 @@ struct SessionState: Encodable {
     var version: Int64 = 0
     /// idle, connecting, connected, failed, or file (a recorded TS playing: FilePlayback.swift)
     var connection = "idle"
+    /// Which connection `connection` "connected" is about (the session's `generation`), else 0. The app
+    /// polls the state, so a quick reconnect can go from connected to connected between two polls:
+    /// only this number tells it that the connection is a new one.
+    var connectionID = 0
     var error: String?
     /// The file playing while `connection` is "file".
     var fileName: String?
@@ -316,22 +320,23 @@ final class Session: @unchecked Sendable {
                 d.errorHandler = { [weak self] err in self?.failed(err.description, generation: gen) }
                 try d.openTuner()
                 let spaces = d.enumerateChannels()
-                guard let self, self.lock.withLock({ self.generation == gen }) else {
-                    d.release()
-                    return
-                }
-                self.lock.withLock {
+                let tunerName = d.tunerName
+                var current = false
+                // In one step: a disconnect in between would leave this driver behind as the next connection's.
+                self?.update { s in
+                    guard let self, self.generation == gen else { return }
+                    current = true
                     self.driver = d
                     self.server = description
                     self.tuningSpaces = spaces
-                }
-                self.update { s in
                     s.connection = "connected"
-                    s.tunerName = d.tunerName
+                    s.connectionID = gen
+                    s.tunerName = tunerName
                     s.spaces = spaces.map { sp in
                         .init(index: sp.index, name: sp.name, channels: sp.channels.map { .init(space: $0.space, index: $0.index, name: $0.name) })
                     }
                 }
+                if !current { d.release() }
             } catch {
                 self?.failed(String(describing: error), generation: gen)
             }

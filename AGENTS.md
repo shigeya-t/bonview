@@ -106,6 +106,10 @@ That file also holds the configure options and the source download the macOS, iO
   Adreno 620 per picture. Its quality was compared with bwdif by PSNR against 59.94p originals (static, panning,
   scrolling text): do that again when changing the filter, and look at still one-line details, which are the first to
   suffer. It is our own code: don't port bwdif / yadif ((L)GPL) into the MIT-licensed app.
+- **Kotlin polls the native state every 100 ms, so it can miss short-lived states.** With a server that answers at
+  once, switching servers goes connected → idle → connecting → connected between two polls. Whatever must happen once
+  per connection (tuning to the last channel, resetting the auto grab flags) compares the state's `connectionID`
+  (`PlayerModel.stateChanged`), not `connection` alone.
 - **`AudioClockPresenter`: never stop an `AudioOutput` while holding the presenter's lock.** Stopping waits for
   the output's render call, which takes that lock. Outputs are swapped under the lock and stopped after it; an old
   output's late render calls are ignored by `outputID`.

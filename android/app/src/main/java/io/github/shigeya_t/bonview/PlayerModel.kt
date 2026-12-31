@@ -151,10 +151,10 @@ class PlayerModel(application: Application) : AndroidViewModel(application) {
 
   private fun stateChanged(old: SessionState, new: SessionState) {
     val profile = currentProfile ?: return
-    val connected = new.connection == SessionState.Connection.CONNECTED
-    // Just connected: go to the last channel (or the first).
-    if (old.connection != SessionState.Connection.CONNECTED && connected && new.current == null) {
-      tuneToLastChannel(new)
+    // Just connected: go to the last channel (or the first). By the connection's number: switching
+    // servers can go from connected to connected between two polls.
+    if (new.connection == SessionState.Connection.CONNECTED && new.connectionId != old.connectionId) {
+      if (new.current == null) tuneToLastChannel(new)
       lastAutoCheck = 0
       grabCancelled = false
       otherGrabFailed = false
