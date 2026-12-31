@@ -6,12 +6,26 @@
 
 <p align="center">
   Windows / Linux の BonDriver サーバーにネットワーク経由で接続して、<br>
-  日本のデジタル放送（ISDB-T / ISDB-S）を macOS で視聴するネイティブアプリ
+  日本のデジタル放送（ISDB-T / ISDB-S）を Mac・iPhone・iPad・Android で視聴するネイティブアプリ
+</p>
+
+<p align="center">
+  <b>再エンコードなし。だから、接続もチャンネルの切り替えも瞬時。</b>
 </p>
 
 ---
 
-BonView は、チューナーをつないだ Windows / Linux マシンの **BonDriverProxy(Ex)** または **BonDriverTunnel** に LAN 経由で接続し、届いた MPEG-2 TS を Mac 上でデコードして表示します。Mac 側にドライバーやカードリーダーは要りません。iPhone / iPad 版は [App Store](https://apps.apple.com/jp/app/bonview/id6838749673) で配布しています（広告が表示されます）。
+BonView は、チューナーをつないだ Windows / Linux マシンの **BonDriverProxy(Ex)** または **BonDriverTunnel** に LAN 経由で接続し、届いた MPEG-2 TS を手元の端末でデコードして表示します。端末側にドライバーやカードリーダーは要りません。
+
+**放送の TS をそのまま受け取り、配信用のエンコード（トランスコード）をはさまない**のが特長です。
+
+- **接続も選局も瞬時**：エンコーダーの起動や、配信用のデータがたまるのを待つ時間がありません。テレビのように次々とチャンネルを切り替えられます。
+- **放送そのままの画質**：再圧縮による劣化がありません。
+- **サーバーが軽い**：映像を変換しないので、サーバーに高性能な CPU や GPU は要りません。
+
+そのぶん放送と同じビットレート（地デジで 1 チャンネルあたり十数 Mbps）が流れるので、家庭内 LAN での利用を想定しています。
+
+macOS 版は[ダウンロード](#動作環境とダウンロード)して使えます。iPhone / iPad 版は [App Store](https://apps.apple.com/jp/app/bonview/id6838749673) で配布しています（広告が表示されます）。
 
 <p>
   <a href="https://apps.apple.com/jp/app/bonview/id6838749673"><img src="https://toolbox.marketingtools.apple.com/api/v2/badges/download-on-the-app-store/black/ja-jp" height="54" alt="App Store からダウンロード"></a>
@@ -33,7 +47,7 @@ flowchart LR
     bondriver --> proxy["BonDriverProxyEx.exe<br>（1192/tcp）"]
     bondriver -.-> tunnel["または BonDriverTunnel.exe<br>（1193/tcp）"]
   end
-  subgraph mac["Mac（BonView）"]
+  subgraph mac["BonView（Mac / iPhone / iPad / Android）"]
     direction TB
     demux["TS 分離"] --> decode["デコード"] --> present["映像・音声の同期表示"]
   end
@@ -65,6 +79,7 @@ flowchart LR
 
 | | |
 |---|---|
+| **再エンコードなし** | 放送の TS をそのまま受け取るので、接続とチャンネルの切り替えが瞬時で、画質も放送のままです |
 | **2 種類のサーバー** | BonDriverProxy / BonDriverProxyEx / BonDriverProxy_Linux（チャンネルロック、Wake on LAN）と BonDriverTunnel（xtne6f 版、切断時の自動再接続）。既存の `BonDriver_Proxy.ini` / `.so.conf` / BonDriver_Tunnel 用の ini をそのまま読み込めます |
 | **ネイティブのデコード** | H.264 / HEVC は VideoToolbox、MPEG-2 は FFmpeg でデコード。インターレースを解除して 59.94p（または 29.97p）で表示します。ネットワークの揺らぎを吸収して映像と音声を同期させます |
 | **放送の情報** | 局名・番組名・放送時刻、マルチ編成・複数音声・二重音声の切り替え |
@@ -73,8 +88,9 @@ flowchart LR
 | **局ロゴ** | 放送で送られる局ロゴを自動で集めて、チャンネル一覧や番組表に表示します |
 | **サーバー側のスクランブル解除** | HaijinW 版 BonDriverProxyEx に B25 解除を要求できます（[詳しく](#bondriverproxyex-を使う場合推奨)） |
 | **TS ファイルの再生** | 録画済みの `.ts` / `.m2ts` を開けます |
+| **スクリーンショット** | 映像を字幕ごと PNG / JPEG で保存したり、クリップボードにコピーしたりできます（macOS 版） |
 | **iPhone / iPad 版** | 同じ機能を iOS / iPadOS でも。設定・番組表・局ロゴは iCloud で端末間に共有できます |
-| **Android 版** | 視聴・チャンネルスキャン・番組表・字幕・局ロゴ・バックグラウンド再生を Android でも（開発中。ソースからビルドできます） |
+| **Android 版** | 視聴・チャンネルスキャン・番組表・字幕・局ロゴ・バックグラウンド再生を Android でも。Android TV はリモコンで操作できます（Google Play での公開を準備中。ソースからビルドできます） |
 | **AI から番組表を検索** | 付属の MCP サーバー `bonview-mcp` で、Claude などから番組表を参照できます |
 
 ## はじめかた
@@ -93,7 +109,7 @@ flowchart LR
 | OS | macOS 14 Sonoma 以降（配布版は Apple シリコン専用。Intel Mac は[ソースからビルド](#macos-版をビルドする)してください） |
 | サーバー | BonDriverProxyEx / BonDriverProxy / BonDriverProxy_Linux / BonDriverTunnel のいずれか |
 | iPhone / iPad | iOS / iPadOS 17 以降（[App Store](https://apps.apple.com/jp/app/bonview/id6838749673)、広告が表示されます。[iPhone / iPad 版](#iphone--ipad-版)） |
-| Android | Android 9 以降（開発中、まだ配布していません。広告が表示されます。[Android 版](#android-版)） |
+| Android | Android 9 以降、Android TV を含む（Google Play での公開を準備中で、まだ一般には配布していません。広告が表示されます。[Android 版](#android-版)） |
 
 [Releases](https://github.com/shigeya-t/bonview/releases) から `BonView-<版>-macOS-arm64.zip` をダウンロードし、展開した `BonView.app` を「アプリケーション」フォルダに移して開いてください。
 
@@ -223,6 +239,7 @@ C:\DTV\
 - 局名の前には、テレビと同じ 3 桁番号（081、082 など）を表示します。地デジではネットワーク情報（NIT）のリモコンキー番号から、BS / CS ではサービス ID から求めます。以前のバージョンでスキャンした結果には番号が出ないので、再スキャンしてください。
 - 行をドラッグして並べ替えられます。右クリックメニューの「上へ移動」「先頭へ移動」なども使えます。⌘↑ / ⌘↓ はこの順にチャンネルを切り替えます。
 - パネル下の「物理チャンネル」にチェックを入れると、BonDriver の物理チャンネルと局名の一覧になります。ここで「非表示」にチェックを入れた局は、チャンネル一覧と ⌘↑ / ⌘↓ の対象から外れます。
+- 局名を右クリックすると、放送局のホームページ（主な放送局）を開いたり、局名を Web で検索したりできます。
 - マルチ編成用のサブチャンネル（同じ物理チャンネルでメインと同じ名前の 082、083 など）は、スキャンで初めて見つかったときに自動で非表示にします。必要なら物理チャンネル一覧で表示に戻せます。
 
 ### 字幕
@@ -249,6 +266,13 @@ C:\DTV\
 
 設定の「再生」タブで、ハードウェアデコードの有効 / 無効と、インターレース解除（オフ / 29.97p / 59.94p）を切り替えられます。29.97p は 59.94p より動きの滑らかさが落ちますが、CPU 使用率が下がります。
 
+### スクリーンショット
+
+**ファイル > スクリーンショットを保存**（⌘S）で表示中の映像を画像ファイルに保存し、**スクリーンショットをコピー**（⇧⌘C）でクリップボードにコピーします。
+
+- 保存先（既定は「ピクチャ」フォルダの `BonView`）、形式（PNG / JPEG）、表示中の字幕を含めるかどうかは、設定の「再生」タブで変えられます。
+- 文字スーパーは、表示されていれば常に含まれます。
+
 ### TS ファイルを開く
 
 録画済みの `.ts` / `.m2ts` は、⌘O、Finder の「このアプリケーションで開く」、または `BonView.app/Contents/MacOS/BonView file.ts` で開けます。
@@ -260,6 +284,7 @@ C:\DTV\
 | 前 / 次のチャンネル | ⌘↑ / ⌘↓ |
 | 接続 / 切断 | ⌘K / ⇧⌘K |
 | TS ファイルを開く | ⌘O |
+| スクリーンショットを保存 / コピー | ⌘S / ⇧⌘C |
 | 消音 | ⌥⌘M |
 | 音量を上げる / 下げる | ⌘= / ⌘- |
 | 字幕の表示切替 | ⌥⌘C |
@@ -415,12 +440,12 @@ iPhone / iPad 用のアプリを [App Store](https://apps.apple.com/jp/app/bonvi
 
 - [App Store](https://apps.apple.com/jp/app/bonview/id6838749673) からインストールしてください。新しいバージョンは App Store から更新されます。
 - 不具合の報告は GitHub の Issues へお願いします。
-- バージョンは macOS 版と同じ番号です（例: 0.1.3 (4)）。
+- アプリの設定に表示されるバージョンは macOS 版と同じ番号です（例: 0.1.22）。App Store に表示されるバージョン（例: 1.1.1）とは別の番号です。
 - プライバシーポリシー：[docs/privacy.md](docs/privacy.md)（開発者は個人情報を収集しません。iOS 版の広告については Google が端末の情報を受け取ります）。外部テストの審査の準備は [docs/testflight-review.md](docs/testflight-review.md)、App Store 申請の準備は [docs/app-store-review.md](docs/app-store-review.md) にまとめています。サポート：[docs/support.md](docs/support.md)。
 
 ## Android 版
 
-Android 用のアプリを開発中です（Android 9 以降）。まだ Google Play では配布していないので、[ソースからビルド](#android-版をビルドする)してください。
+Android 用のアプリです（Android 9 以降。スマートフォン・タブレット・Android TV）。Google Play での公開を準備中で、まだ一般には配布していないので、[ソースからビルド](#android-版をビルドする)してください。
 
 **できること**
 
@@ -604,7 +629,7 @@ scripts/build_ios.sh                            # iOS 用 FFmpeg をビルド �
 GENERATE_ONLY=1 DEVELOPMENT_TEAM=<チーム ID> scripts/build_ios.sh   # 実機用: プロジェクトだけ作り、Xcode で開いて実行
 ```
 
-- 実機と Apple シリコンのシミュレーターで動きます。macOS 版と同じモジュール（`BonDriver` / `TSCore` / `MediaCore` / `ChannelScan`）とアプリのモデル（`Shared/`）を使い、画面だけを iOS 用に作っています。
+- 実機と Apple シリコンのシミュレーターで動きます。macOS 版と同じモジュール（`BonDriver` / `TSCore` / `PlaybackCore` / `MediaCore` / `ChannelScan` など）とアプリのモデル（`Shared/`）を使い、画面だけを iOS 用に作っています。
 - 広告は [Google Mobile Ads SDK](https://developers.google.com/admob/ios) と同意管理の UMP SDK を Swift Package Manager で使います（`iOS/project.yml`）。AdMob の ID は `iOS/AdMob.xcconfig` にあり、既定は Google のテスト用 ID です。本番の ID は `iOS/AdMob.local.xcconfig`（コミットしません）に `ADMOB_APP_ID = …` / `ADMOB_BANNER_UNIT_ID = …` と書きます。Debug ビルドは常にテスト広告を表示します。
 - `scripts/build_ffmpeg_ios.sh` が、macOS 版と同じ版・同じ構成の FFmpeg を実機（arm64）とシミュレーター（arm64）向けにビルドし、`build/ffmpeg-ios/lib*.xcframework`（動的フレームワーク）を作ります。アプリの `Frameworks` に同梱します。`Package.swift` はこれがあるときだけ iOS 用に使います。
 
@@ -680,12 +705,15 @@ Swift Package Manager の 1 つのパッケージで、次のモジュールに�
 | `BonDriver` | IBonDriver(2/3) 相当の Swift プロトコル、BonDriverProxy クライアント、BonDriverTunnel クライアント、設定ファイルの読み込み、Wake on LAN |
 | `TSCore` | TS パケットの分割と再同期、PSI/SI（PAT / PMT / SDT / EIT / TOT）、番組表データ（`EPGStore`）、PES、ARIB STD-B24 文字列と字幕 |
 | `CFFmpeg` | libavcodec / libavfilter / libswresample / libswscale の薄い C ラッパー |
-| `MediaCore` | デコード（VideoToolbox / FFmpeg）、PTS の管理、`AVSampleBufferRenderSynchronizer` による表示 |
+| `PlaybackCore` | デコード（FFmpeg / VideoToolbox）と再生のパイプライン、PTS の管理（macOS / iOS / Android で共通、Android では音声のクロックで映像を同期） |
+| `MediaCore` | macOS / iOS の表示（`AVSampleBufferRenderSynchronizer` による映像と音声の同期）、スクリーンショット用の画像 |
 | `ChannelScan` | チャンネルスキャン、番組表の取得（`EPGGrabber`） |
+| `CoreSupport` | ロック・スレッド・文字列処理など、Android の Foundation にないものの代わり（全プラットフォームで使用） |
+| `SettingsSync` / `DeviceShare` | iCloud での設定の同期 / 番組表と局ロゴの共有 |
+| `AppUpdate` | macOS 版のアップデートの確認とインストール |
 | `BonView` | macOS アプリ本体（`macOS/BonView`、`Info.plist` などは `macOS/Resources`） |
 | `Shared/` | アプリのモデル・番組表・字幕描画など、macOS 版と iOS 版で共通のコード（macOS のターゲットからはシンボリックリンク `macOS/BonView/Shared` で参照） |
 | `iOS/` | iOS / iPadOS アプリ（XcodeGen の `project.yml` と iOS 用の画面） |
-| `PlaybackCore` | デコードと再生のパイプライン（macOS / iOS / Android で共通、Android では音声のクロックで映像を同期） |
 | `android/` | Android アプリ（Gradle、Kotlin + Jetpack Compose。`android/native` は JNI の層の Swift パッケージ） |
 | `bdpcat` | コマンドラインクライアント |
 | `GuideMCP` / `bonview-mcp` | 保存された番組表を提供する MCP サーバー（stdio） |

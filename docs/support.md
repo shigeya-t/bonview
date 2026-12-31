@@ -1,6 +1,7 @@
 # BonView サポート / Support
 
 BonView は、LAN 上の BonDriverProxy(Ex) / BonDriverTunnel サーバーに接続して、日本の地上デジタル・BS・CS 放送を Mac / iPhone / iPad / Android で見るためのアプリです。
+放送の TS を再エンコードせずにそのまま受け取るので、接続もチャンネルの切り替えも瞬時です。
 
 ## お問い合わせ
 
@@ -21,14 +22,14 @@ BonView は、LAN 上の BonDriverProxy(Ex) / BonDriverTunnel サーバーに接
 
 - チューナーをつないだ Windows / Linux の PC で動く **BonDriverProxy(Ex)**（ポート 1192）または **BonDriverTunnel**（ポート 1193）。
 - スクランブル解除（B25）はサーバー側で行います。BonView 自体はチューナーにもスクランブル解除にも対応していません。
-- iPhone / iPad / Android 端末とサーバーが同じ LAN にあること。
+- BonView を使う端末（Mac / iPhone / iPad / Android）とサーバーが同じ LAN にあること。
 
 設定の手順は README の「使い方」をご覧ください：<https://github.com/shigeya-t/bonview#readme>
 
 ## よくある質問
 
-**接続できない（iPhone / iPad）**
-初めて接続するときに「ローカルネットワーク上のデバイスの検出と接続」の許可を求められます。許可しなかった場合は、iPhone の「設定 > プライバシーとセキュリティ > ローカルネットワーク」で BonView をオンにしてください。サーバーのアドレス・ポート、サーバー側のファイアウォールも確認してください。
+**接続できない（iPhone / iPad / Mac）**
+初めて接続するときに、ローカルネットワークへのアクセスの許可を求められます。許可しなかった場合は、iPhone / iPad の「設定」（Mac は「システム設定」）>「プライバシーとセキュリティ」>「ローカルネットワーク」で BonView をオンにしてください。サーバーのアドレス・ポート、サーバー側のファイアウォールも確認してください。
 
 **接続できない（Android）**
 Android 17 以降では、初めて接続するときに「付近のデバイス」の許可を求められます。許可しなかった場合は、Android の設定 > アプリ > BonView > 権限 で「付近のデバイス」を許可してください。
@@ -37,10 +38,10 @@ Android 17 以降では、初めて接続するときに「付近のデバイス
 サーバー側でスクランブル解除ができていません。サーバーの設定（B25 の解除）を確認してください。
 
 **チャンネルが出てこない**
-設定 > チャンネルスキャン… でスキャンしてください。地デジ・BS・CS のチューニング空間ごとにスキャンします。
+iPhone / iPad / Android は設定の「チャンネルスキャン」、Mac はメニューの「チューナー > チャンネルスキャン…」でスキャンしてください。地デジ・BS・CS のチューニング空間ごとにスキャンします。
 
 **番組表が空**
-番組表は放送から取得します。設定の「番組表を取得」を使うと、サーバーに別の接続を開いて各チャンネルの番組表を集めます（空きチューナーが 1 つ必要です）。
+番組表は放送から取得します。「番組表を取得」（iPhone / iPad は設定、Mac は「チューナー」メニュー、Android は番組表の画面）を使うと、サーバーに別の接続を開いて各チャンネルの番組表を集めます（空きチューナーが 1 つ必要です）。
 
 **広告について（iPhone / iPad 版、Android 版）**
 画面下に Google AdMob のバナー広告を表示しています。全画面表示と Android TV では広告を出しません。広告とデータの扱いはプライバシーポリシーをご覧ください。
@@ -54,7 +55,8 @@ Android 17 以降では、初めて接続するときに「付近のデバイス
 ## English
 
 BonView is a viewer for Japanese digital TV that connects to the user's own BonDriverProxy(Ex) or BonDriverTunnel
-server on the local network. It needs such a server (running on a Windows / Linux PC with a tuner); descrambling
+server on the local network. The broadcast stream is played as it is, without re-encoding, so connecting and
+changing channels are instant. It needs such a server (running on a Windows / Linux PC with a tuner); descrambling
 is done on the server.
 
 For bug reports, requests and questions, please open an issue on GitHub:
