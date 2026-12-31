@@ -7,6 +7,8 @@ import org.json.JSONObject
 data class SessionState(
   val version: Long = 0,
   val connection: Connection = Connection.IDLE,
+  /** Differs for every connection while [connection] is [Connection.CONNECTED], else 0. */
+  val connectionId: Int = 0,
   val error: String? = null,
   /** The recorded TS playing while [connection] is [Connection.FILE]. */
   val fileName: String? = null,
@@ -119,6 +121,7 @@ data class SessionState(
           "file" -> Connection.FILE
           else -> Connection.IDLE
         },
+        connectionId = o.optInt("connectionID"),
         error = o.optStringOrNull("error"),
         fileName = o.optStringOrNull("fileName"),
         tunerName = o.optString("tunerName"),
