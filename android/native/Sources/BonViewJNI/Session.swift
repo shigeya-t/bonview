@@ -72,16 +72,26 @@ struct SessionState: Encodable {
         var scrambledPackets: Int64 = 0
     }
 
+    /// Where the recorded TS is (`TSFileProgress`).
+    struct File: Encodable {
+        var position: Double
+        /// Not known (yet): it can't be sought in.
+        var duration: Double?
+        var isPaused: Bool
+        var scanSpeed: Int
+    }
+
     var version: Int64 = 0
-    /// idle, connecting, connected, failed, or file (a recorded TS playing: FilePlayback.swift)
+    /// idle, connecting, connected, failed, or file (a recorded TS open, playing or paused: FilePlayback.swift)
     var connection = "idle"
     /// Which connection `connection` "connected" is about (the session's `generation`), else 0. The app
     /// polls the state, so a quick reconnect can go from connected to connected between two polls:
     /// only this number tells it that the connection is a new one.
     var connectionID = 0
     var error: String?
-    /// The file playing while `connection` is "file".
+    /// The file open while `connection` is "file".
     var fileName: String?
+    var file: File?
     var tunerName = ""
     var spaces: [Space] = []
     var current: Channel?
@@ -161,6 +171,8 @@ final class Session: @unchecked Sendable {
     var driver: BonDriver?
     /// The connected server: the programme guide grab opens a second connection to it.
     var server: ServerDescription?
+    /// The recorded TS that is open (FilePlayback.swift).
+    var filePlayer: AndroidFilePlayer?
     var tuningSpaces: [TuningSpace] = []
     /// Bumped by connect / disconnect: work for an older connection is dropped.
     var generation = 0
@@ -350,11 +362,12 @@ final class Session: @unchecked Sendable {
     }
 
     func disconnect() {
-        let (d, scanner) = lock.withLock { () -> (BonDriver?, ChannelScanner?) in
+        let (d, scanner, file) = lock.withLock {
             generation += 1
-            defer { driver = nil; server = nil }
-            return (driver, self.scanner)
+            defer { driver = nil; server = nil; filePlayer = nil }
+            return (driver, self.scanner, filePlayer)
         }
+        file?.stop()
         scanner?.cancel()
         cancelEPGGrab()
         guide.save()

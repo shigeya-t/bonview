@@ -1,85 +1,59 @@
 import Foundation
 import MediaCore
-import TSCore
 
-/// Plays a recorded .ts/.m2ts file through the same pipeline at real-time pace (by PCR; by the
-/// presenter's buffer for streams without PCR).
-final class TSFileSource: @unchecked Sendable {
-    private let url: URL
-    private let player: TSPlayer
-    private var thread: Thread?
-    private let lock = NSLock()
-    private var running = false
-    /// Main queue; the read error, or nil at the end of the file / after `stop`.
-    var onFinished: ((Error?) -> Void)?
-
-    init(url: URL, player: TSPlayer) {
-        self.url = url
-        self.player = player
-    }
-
-    func start() throws {
-        // Files picked on iOS (and sandboxed URLs) are security-scoped: keep access while reading.
-        let url = self.url
+extension TSFile {
+    /// Opens a recorded .ts / .m2ts file. Files picked on iOS (and sandboxed URLs) are
+    /// security-scoped: access is kept until the file is closed.
+    convenience init(url: URL) throws {
         let scoped = url.startAccessingSecurityScopedResource()
-        let handle: FileHandle
-        do {
-            handle = try FileHandle(forReadingFrom: url)
-        } catch {
+        let fd = open(url.path, O_RDONLY | O_CLOEXEC)
+        guard fd >= 0 else {
+            let error = POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
             if scoped { url.stopAccessingSecurityScopedResource() }
             throw error
         }
-        lock.lock(); running = true; lock.unlock()
-        let t = Thread { [weak self] in
-            defer {
-                try? handle.close()
-                if scoped { url.stopAccessingSecurityScopedResource() }
-            }
-            let chunk = 188 * 256
-            var pacer = PCRPacer()
-            var readError: Error?
-            while let self, self.isRunning {
-                let data: Data
-                do {
-                    guard let d = try handle.read(upToCount: chunk), !d.isEmpty else { break }
-                    data = d
-                } catch {
-                    readError = error
-                    break
-                }
-                // Note: `player.feed` is asynchronous and `bufferedSeconds` only counts decoded
-                // audio, so the buffer alone can't pace the reader; the PCR can.
-                var wait = pacer.delay(for: data, now: ProcessInfo.processInfo.systemUptime)
-                while self.isRunning && wait > 0 {
-                    let step = min(wait, 0.05)
-                    usleep(UInt32(step * 1_000_000))
-                    wait -= step
-                }
-                guard self.isRunning else { break }
-                self.player.feed(data)
-                if !pacer.hasPCR {
-                    // No PCR (yet): keep ~1 s queued; before the audio clock starts, cap the rate.
-                    var waited = 0
-                    while self.isRunning && self.player.presenter.bufferedSeconds > 1.0 && waited < 400 {
-                        usleep(10_000)
-                        waited += 1
-                    }
-                    if self.player.presenter.bufferedSeconds == 0 { usleep(8_000) }
-                }
-            }
-            DispatchQueue.main.async { [readError] in self?.onFinished?(readError) }
+        self.init(owning: fd) { if scoped { url.stopAccessingSecurityScopedResource() } }
+    }
+}
+
+// MARK: - Playing a file
+
+extension AppModel {
+    /// Connected to a server or about to be, or a file is open (also paused).
+    var isActive: Bool {
+        switch state {
+        case .connecting, .connected, .playingFile: true
+        case .idle, .failed: false
         }
-        t.name = "TS file reader"
-        thread = t
-        t.start()
     }
 
-    var isRunning: Bool {
-        lock.lock(); defer { lock.unlock() }
-        return running
+    var isFileOpen: Bool { if case .playingFile = state { true } else { false } }
+
+    /// Something can be seen and heard, or is about to be.
+    var isPlaying: Bool { isActive && !isFilePaused }
+
+    /// Live TV can't pause; a file can.
+    func setFilePaused(_ paused: Bool) { filePlayer?.setPaused(paused) }
+
+    /// The play / pause button: from 早送り / 早戻し it goes back to playing.
+    func toggleFilePause() {
+        guard let filePlayer else { return }
+        filePlayer.setPaused(!(filePlayer.current.isPaused || filePlayer.current.scanSpeed != 0))
     }
 
-    func stop() {
-        lock.lock(); running = false; lock.unlock()
+    /// `scrubbing`: the seek bar is being dragged; end with a call without it.
+    func seekFile(to seconds: Double, scrubbing: Bool = false) { filePlayer?.seek(to: seconds, scrubbing: scrubbing) }
+
+    func skipFile(by seconds: Double) { filePlayer?.skip(by: seconds) }
+
+    func scanFile(forward: Bool) { filePlayer?.scan(forward: forward) }
+
+    /// Off while nothing shows the picture (iOS in the background): only the sound is decoded.
+    func setVideoEnabled(_ on: Bool) {
+        player.setVideoEnabled(on)
+        let wasOff = !isVideoEnabled
+        isVideoEnabled = on
+        // A paused file may have been moved meanwhile, and the system may have dropped the picture.
+        if on, wasOff { filePlayer?.redraw() }
     }
 }

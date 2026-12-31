@@ -316,7 +316,17 @@ final class AppModel {
     @ObservationIgnored let player = TSPlayer()
     @ObservationIgnored private var driver: BonDriver?
     @ObservationIgnored private let driverQueue = DispatchQueue(label: "bonview.driver", qos: .userInitiated)
-    @ObservationIgnored private var fileSource: TSFileSource?
+    @ObservationIgnored private(set) var filePlayer: TSFilePlayer<AVPresenter>?
+    @ObservationIgnored var isVideoEnabled = true
+    /// Position and state of the open file (about four changes a second while it plays).
+    private(set) var fileProgress: TSFileProgress? {
+        didSet {
+            let paused = fileProgress?.isPaused ?? false
+            if isFilePaused != paused { isFilePaused = paused }
+        }
+    }
+    /// Changes only when a file is paused or goes on, unlike `fileProgress`.
+    private(set) var isFilePaused = false
     @ObservationIgnored private var signalTimer: Timer?
     @ObservationIgnored private(set) var generation = 0
     /// Number of the newest `tune` request (read on `driverQueue` too).
@@ -488,8 +498,9 @@ final class AppModel {
         cancelScan()
         cancelEPGGrab()
         saveEPG()
-        fileSource?.stop()
-        fileSource = nil
+        filePlayer?.stop()
+        filePlayer = nil
+        fileProgress = nil
         if let d = driver {
             driver = nil
             driverQueue.async { d.release() }
@@ -716,28 +727,40 @@ final class AppModel {
 
     func openFile(_ url: URL) {
         disconnect()
-        state = .playingFile(url.lastPathComponent)
-        player.reset()
-        let src = TSFileSource(url: url, player: player)
-        src.onFinished = { [weak self, weak src] error in
-            // A reader stopped for an earlier file must not end the one playing now.
-            guard let self, let src, self.fileSource === src, case .playingFile = self.state else { return }
-            self.fileSource = nil
-            if let error {
-                self.player.stop()
-                self.state = .failed(error.localizedDescription)
-            } else {
-                // Show the captions still waiting for their time, then the last picture stays.
-                self.player.finishInput()
-                self.state = .idle
-            }
-        }
+        let file: TSFile
         do {
-            try src.start()
-            fileSource = src
+            file = try TSFile(url: url)
         } catch {
             state = .failed(error.localizedDescription)
+            return
         }
+        state = .playingFile(url.lastPathComponent)
+        player.reset()
+        let source = TSFilePlayer(file: file, player: player)
+        source.onProgress = { [weak self, weak source] in
+            let update = {
+                guard let self, let source, self.filePlayer === source else { return }
+                self.fileProgress = source.current
+            }
+            if Thread.isMainThread { update() } else { DispatchQueue.main.async(execute: update) }
+        }
+        source.onFinished = { [weak self, weak source] error in
+            DispatchQueue.main.async {
+                // A reader stopped for an earlier file must not end the one playing now.
+                guard let self, let source, self.filePlayer === source else { return }
+                self.filePlayer = nil
+                self.fileProgress = nil
+                if let error {
+                    self.player.stop()
+                    self.state = .failed(error)
+                } else {
+                    self.state = .idle // the last picture stays
+                }
+            }
+        }
+        filePlayer = source
+        fileProgress = source.current
+        source.start()
     }
 
     /// Native display size (pixel aspect applied, e.g. 1440×1080 SAR 4:3 → 1920×1080).

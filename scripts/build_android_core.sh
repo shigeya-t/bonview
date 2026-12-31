@@ -112,7 +112,7 @@ runtime="${SWIFT_SDKS_DIR:-$HOME/Library/org.swift.swiftpm/swift-sdks}/$SWIFT_SD
 streams="$PWD/.build/android-test-streams"
 mkdir -p "$streams"
 if command -v ffmpeg >/dev/null || [ -n "${FFMPEG_CLI:-}" ]; then
-    BONVIEW_TS_DIR="$streams" swift test --filter PlaybackCoreTests.DecodeTests >/dev/null
+    BONVIEW_TS_DIR="$streams" swift test --filter 'PlaybackCoreTests\.(DecodeTests|TSFilePlayerTests)' >/dev/null
 fi
 dir=/data/local/tmp/bonview-tests
 adb shell "rm -rf $dir && mkdir -p $dir/ts" >/dev/null

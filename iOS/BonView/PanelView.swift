@@ -119,7 +119,7 @@ private struct ServerBar: View {
         case .idle: "未接続"
         case .connecting: "接続中…"
         case .connected: "接続済み"
-        case .playingFile: "ファイル再生中"
+        case .playingFile: model.isFilePaused ? "一時停止中" : "ファイル再生中"
         case .failed: "接続エラー"
         }
     }

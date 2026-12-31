@@ -10,8 +10,10 @@ data class SessionState(
   /** Differs for every connection while [connection] is [Connection.CONNECTED], else 0. */
   val connectionId: Int = 0,
   val error: String? = null,
-  /** The recorded TS playing while [connection] is [Connection.FILE]. */
+  /** The recorded TS open while [connection] is [Connection.FILE]. */
   val fileName: String? = null,
+  /** Where it is. */
+  val file: FileProgress? = null,
   val tunerName: String = "",
   val spaces: List<Space> = emptyList(),
   val current: Channel? = null,
@@ -48,12 +50,25 @@ data class SessionState(
   /** Some broadcaster logo is known: lists keep space for them. */
   val hasLogos: Boolean = false,
 ) {
-  /** [FILE]: a recorded TS the user picked plays instead of a server (no channels, tuning or guide grab). */
+  /** [FILE]: a recorded TS the user picked is open instead of a server (no channels, tuning or guide grab). */
   enum class Connection { IDLE, CONNECTING, CONNECTED, FAILED, FILE }
 
-  /** Something plays (or is about to): background playback, PiP and the media session follow it. */
+  /**
+   * Something plays (or is about to, or is a paused file: [isPaused]): background playback, PiP and
+   * the media session follow it.
+   */
   val isPlaying: Boolean
     get() = connection == Connection.CONNECTING || connection == Connection.CONNECTED || connection == Connection.FILE
+
+  /** Only a file can pause, not live TV. */
+  val isPaused: Boolean get() = file?.isPaused == true
+
+  /** Seconds; [duration]: null while it can't be sought in; [scanSpeed]: 早送り / 早戻し (negative), else 0. */
+  data class FileProgress(val position: Double, val duration: Double?, val isPaused: Boolean, val scanSpeed: Int) {
+    val canSeek: Boolean get() = duration != null
+    /** The play / pause button plays: also from 早送り / 早戻し. */
+    val playResumes: Boolean get() = isPaused || scanSpeed != 0
+  }
 
   data class Space(val index: Int, val name: String, val channels: List<Channel>)
   data class Channel(val space: Int, val index: Int, val name: String)
@@ -124,6 +139,12 @@ data class SessionState(
         connectionId = o.optInt("connectionID"),
         error = o.optStringOrNull("error"),
         fileName = o.optStringOrNull("fileName"),
+        file = o.optJSONObject("file")?.let {
+          FileProgress(
+            it.optDouble("position", 0.0), if (it.isNull("duration")) null else it.getDouble("duration"),
+            it.optBoolean("isPaused"), it.optInt("scanSpeed"),
+          )
+        },
         tunerName = o.optString("tunerName"),
         spaces = o.optJSONArray("spaces").objects().map { s ->
           Space(s.getInt("index"), s.getString("name"), s.optJSONArray("channels").objects().map(::channel))

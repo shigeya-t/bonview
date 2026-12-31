@@ -7,7 +7,7 @@ import UIKit
 ///
 /// Starts automatically when the app goes to the background while playing. Live TV: the window shows
 /// the live UI, pause stops the stream (releasing the tuner) and play connects again, like the
-/// Control Center commands.
+/// Control Center commands. A recorded file can be paused and sought in there.
 @MainActor
 @Observable
 final class PictureInPicture: NSObject {
@@ -22,6 +22,8 @@ final class PictureInPicture: NSObject {
     /// Read by the playback delegate, which AVKit may call off the main thread.
     @ObservationIgnored private let pausedLock = NSLock()
     @ObservationIgnored nonisolated(unsafe) private var paused = true
+    /// The open file on the display layer's clock (`pausedLock`); nil for live TV.
+    @ObservationIgnored nonisolated(unsafe) private var fileRange: CMTimeRange?
     /// The user paused in the PiP window (the stream was released).
     @ObservationIgnored var onUserStop: (() -> Void)?
 
@@ -61,32 +63,39 @@ final class PictureInPicture: NSObject {
         }
     }
 
-    private var isPlaying: Bool {
-        switch model.state {
-        case .connected, .connecting, .playingFile: return true
-        default: return false
-        }
-    }
-
-    /// Keep the play / pause button of the PiP window in step with the connection.
+    /// Keep the play / pause button of the PiP window in step with the connection, and its
+    /// position with the file.
     private func observePlayback() {
-        let playing = withObservationTracking { isPlaying } onChange: { [weak self] in
+        let (playing, progress) = withObservationTracking { (model.isPlaying, model.fileProgress) } onChange: { [weak self] in
             Task { @MainActor in self?.observePlayback() }
         }
+        var range: CMTimeRange?
+        if let progress, let duration = progress.duration {
+            let start = model.player.presenter.timebaseSeconds - progress.position
+            range = CMTimeRange(start: CMTime(seconds: start, preferredTimescale: 600), duration: CMTime(seconds: duration, preferredTimescale: 600))
+        }
         pausedLock.lock()
-        let changed = paused == playing
+        var changed = paused == playing || (range == nil) != (fileRange == nil)
+        // While it plays the range stays where it is on the layer's clock; a seek moves it.
+        if let range, let old = fileRange, abs((range.start - old.start).seconds) > 0.7 || range.duration != old.duration { changed = true }
         paused = !playing
+        if changed { fileRange = range }
         pausedLock.unlock()
-        if changed { controller?.invalidatePlaybackState() }
+        guard changed else { return }
+        controller?.requiresLinearPlayback = range == nil
+        controller?.invalidatePlaybackState()
     }
 
     private func setPlaying(_ playing: Bool) {
-        if playing {
-            if !isPlaying, model.currentProfile != nil {
+        if model.isFileOpen {
+            if playing { NowPlaying.activateAudioSession() }
+            model.setFilePaused(!playing)
+        } else if playing {
+            if !model.isActive, model.currentProfile != nil {
                 NowPlaying.activateAudioSession()
                 model.connect()
             }
-        } else if isPlaying {
+        } else if model.isActive {
             model.disconnect()
             onUserStop?()
         }
@@ -96,13 +105,15 @@ final class PictureInPicture: NSObject {
         isActive = active
         if active {
             // The picture is visible again even though the app may be in the background.
-            model.player.setVideoEnabled(true)
+            model.setVideoEnabled(true)
         } else if UIApplication.shared.applicationState == .background {
-            model.player.setVideoEnabled(false)
+            model.setVideoEnabled(false)
             // PiP closed in the background with background playback off: release the tuner as
             // going to the background would have (reconnects on return).
             let backgroundPlayback = UserDefaults.standard.object(forKey: "backgroundPlayback") as? Bool ?? true
-            if !backgroundPlayback, isPlaying { model.disconnect() }
+            if !backgroundPlayback, model.isActive {
+                if model.isFileOpen { model.setFilePaused(true) } else { model.disconnect() }
+            }
         }
     }
 
@@ -125,8 +136,9 @@ extension PictureInPicture: AVPictureInPictureSampleBufferPlaybackDelegate {
 
     nonisolated func pictureInPictureControllerTimeRangeForPlayback(
         _ pictureInPictureController: AVPictureInPictureController) -> CMTimeRange {
+        pausedLock.lock(); defer { pausedLock.unlock() }
         // Infinite range: live content.
-        CMTimeRange(start: .negativeInfinity, duration: .positiveInfinity)
+        return fileRange ?? CMTimeRange(start: .negativeInfinity, duration: .positiveInfinity)
     }
 
     nonisolated func pictureInPictureControllerIsPlaybackPaused(
@@ -141,7 +153,10 @@ extension PictureInPicture: AVPictureInPictureSampleBufferPlaybackDelegate {
     nonisolated func pictureInPictureController(_ pictureInPictureController: AVPictureInPictureController,
                                                 skipByInterval skipInterval: CMTime,
                                                 completion completionHandler: @escaping () -> Void) {
-        completionHandler()
+        onMain {
+            self.model.skipFile(by: skipInterval.seconds)
+            completionHandler()
+        }
     }
 }
 

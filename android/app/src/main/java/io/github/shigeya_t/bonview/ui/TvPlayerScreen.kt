@@ -26,8 +26,13 @@ import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.ClosedCaption
 import androidx.compose.material.icons.filled.DateRange
+import androidx.compose.material.icons.filled.FastForward
+import androidx.compose.material.icons.filled.FastRewind
+import androidx.compose.material.icons.filled.Forward30
 import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Replay10
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material.icons.filled.Stop
@@ -91,7 +96,8 @@ private val safeVertical = 27.dp
 /**
  * The player on a TV, for a remote control: always the picture in full screen. Up / Down (and the
  * channel buttons) step through the channels, Left opens the channel list, Right the programme,
- * OK a menu with everything else; Back closes what is open, then leaves the app.
+ * OK a menu with everything else; Back closes what is open, then leaves the app. While a recorded
+ * file is open, Left / Right skip in it instead.
  */
 @Composable
 fun TvPlayerScreen(
@@ -151,6 +157,8 @@ fun TvPlayerScreen(
   }
 
   val step = { delta: Int -> model.stepChannel(delta); bannerCount++ }
+  val file = state.file
+  val inFile = { action: () -> Unit -> action(); bannerCount++ }
   // OK acts when it is released (and was pressed here): its release would otherwise click the
   // button of the menu that has just got the focus.
   var okPressed by remember { mutableStateOf(false) }
@@ -173,17 +181,26 @@ fun TvPlayerScreen(
           Key.ChannelDown -> ({ step(-1) })
           Key.DirectionUp -> if (picture) ({ step(1) }) else null
           Key.DirectionDown -> if (picture) ({ step(-1) }) else null
-          Key.DirectionLeft -> if (picture) ({ panel = TvPanel.CHANNELS }) else null
-          Key.DirectionRight -> if (picture) ({ panel = TvPanel.PROGRAM }) else null
+          Key.DirectionLeft -> if (!picture) null else if (file != null) ({ inFile(model::skipFileBack) }) else ({ panel = TvPanel.CHANNELS })
+          Key.DirectionRight -> if (!picture) null else if (file != null) ({ inFile(model::skipFileForward) }) else ({ panel = TvPanel.PROGRAM })
           Key.Menu -> if (!asking) ({ panel = if (panel == TvPanel.MENU) TvPanel.NONE else TvPanel.MENU }) else null
           Key.Info -> if (!asking) ({ panel = if (panel == TvPanel.PROGRAM) TvPanel.NONE else TvPanel.PROGRAM }) else null
           Key.Guide -> if (profiles.isNotEmpty()) onGuide else null
           Key.Settings -> onSettings
           Key.Captions -> ({ model.setShowCaptions(!showCaptions) })
           // Live TV can't pause: stop releases the stream and the tuner, play connects again.
-          Key.MediaPlayPause -> if (state.isPlaying) ({ model.stopPlayback(byUser = true) }) else model::play
-          Key.MediaPlay -> model::play
-          Key.MediaPause, Key.MediaStop -> ({ model.stopPlayback(byUser = true) })
+          Key.MediaPlayPause -> when {
+            file != null -> ({ inFile(model::toggleFilePause) })
+            state.isPlaying -> ({ model.stopPlayback(byUser = true) })
+            else -> model::play
+          }
+          Key.MediaPlay -> ({ inFile(model::play) })
+          Key.MediaPause -> ({ inFile(model::pause) })
+          Key.MediaStop -> ({ model.stopPlayback(byUser = true) })
+          Key.MediaRewind -> if (file != null) ({ inFile { model.scanFile(forward = false) } }) else null
+          Key.MediaFastForward -> if (file != null) ({ inFile { model.scanFile(forward = true) } }) else null
+          Key.MediaPrevious, Key.MediaSkipBackward -> if (file != null) ({ inFile(model::skipFileBack) }) else null
+          Key.MediaNext, Key.MediaSkipForward -> if (file != null) ({ inFile(model::skipFileForward) }) else null
           else -> null
         }
         if (action == null) return@onKeyEvent false
@@ -195,22 +212,36 @@ fun TvPlayerScreen(
   ) {
     VideoSurface(model, Modifier.fillMaxSize())
     CaptionLayer(captions, showCaptions, captionStyle, state.videoWidth, state.videoHeight, Modifier.fillMaxSize())
+    FileScanBadge(file, Modifier.align(Alignment.TopStart).padding(horizontal = safeHorizontal, vertical = safeVertical))
     message?.let { TvMessageBox(it, focus = panel == TvPanel.NONE, Modifier.align(Alignment.Center)) }
 
     val close = { panel = TvPanel.NONE }
     when (panel) {
-      TvPanel.NONE -> if (banner && !asking && profiles.isNotEmpty()) {
+      // Paused or 早送り / 早戻し: the position stays.
+      TvPanel.NONE -> if ((banner || file?.playResumes == true) && !asking && (profiles.isNotEmpty() || file != null)) {
         TvInfoBar(state, model, Modifier.align(Alignment.BottomCenter)) {
           Text(
-            "▲▼ 選局　　◀ チャンネル一覧　　▶ 番組情報　　決定 メニュー",
+            if (file != null) "◀ 10秒戻る　　▶ 30秒進む　　決定 メニュー" else "▲▼ 選局　　◀ チャンネル一覧　　▶ 番組情報　　決定 メニュー",
             style = MaterialTheme.typography.bodySmall, color = Color.White.copy(alpha = 0.7f),
           )
         }
       }
       TvPanel.MENU -> TvInfoBar(state, model, Modifier.align(Alignment.BottomCenter)) {
         val first = Modifier.initialFocus()
+        if (file != null) {
+          Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            val resumes = file.playResumes
+            TvMenuButton(if (resumes) Icons.Filled.PlayArrow else Icons.Filled.Pause, if (resumes) "再生" else "一時停止", first) { model.toggleFilePause() }
+            if (file.canSeek) {
+              TvMenuButton(Icons.Filled.FastRewind, "早戻し") { model.scanFile(forward = false) }
+              TvMenuButton(Icons.Filled.Replay10, "10秒戻る") { model.skipFileBack() }
+              TvMenuButton(Icons.Filled.Forward30, "30秒進む") { model.skipFileForward() }
+              TvMenuButton(Icons.Filled.FastForward, "早送り") { model.scanFile(forward = true) }
+            }
+          }
+        }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-          TvMenuButton(Icons.AutoMirrored.Filled.List, "チャンネル", first) { panel = TvPanel.CHANNELS }
+          TvMenuButton(Icons.AutoMirrored.Filled.List, "チャンネル", if (file == null) first else Modifier) { panel = TvPanel.CHANNELS }
           TvMenuButton(Icons.Filled.DateRange, "番組表", onClick = onGuide)
           TvMenuButton(Icons.Filled.Info, "番組情報") { panel = TvPanel.PROGRAM }
           TvMenuButton(Icons.Filled.ClosedCaption, "音声・字幕") { panel = TvPanel.AUDIO }
@@ -354,6 +385,17 @@ private fun TvInfoBar(state: SessionState, model: PlayerModel, modifier: Modifie
         "次: " + listOfNotNull(eventTimeText(n), n.title).joinToString(" "),
         color = Color.White.copy(alpha = 0.75f), style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis,
       )
+    }
+    state.file?.let { f ->
+      Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        val duration = f.duration
+        Text(fileTimeText(f.position), color = Color.White, style = MaterialTheme.typography.bodyMedium)
+        LinearProgressIndicator(
+          progress = { if (duration != null && duration > 0) (f.position / duration).toFloat().coerceIn(0f, 1f) else 0f },
+          modifier = Modifier.weight(1f),
+        )
+        Text(duration?.let(::fileTimeText) ?: "--:--", color = Color.White, style = MaterialTheme.typography.bodyMedium)
+      }
     }
     Spacer(Modifier.size(4.dp))
     below()

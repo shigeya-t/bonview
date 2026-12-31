@@ -28,6 +28,8 @@ void bv_session_set_dual_mono(int64_t session, int32_t mode);
 void bv_session_set_deinterlace(int64_t session, int32_t mode);
 /// Decode video or not (audio and captions continue); resuming waits for a key frame.
 void bv_session_set_video_enabled(int64_t session, bool on);
+/// Pause, seek … in the recorded TS that is open (FilePlayback.swift `FileCommand`).
+void bv_session_file_control(int64_t session, int32_t command, double value);
 /// The caption and superimpose planes shown now (JSON, malloc'd).
 char *bv_session_captions(int64_t session, size_t *length);
 /// PNG of a service's broadcaster logo (malloc'd), or NULL; onid < 0: any network.

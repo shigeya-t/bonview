@@ -45,6 +45,13 @@ public protocol MediaPresenter: AnyObject {
     func clear()
     /// `seconds`: unwrapped stream time.
     func enqueueVideo(_ picture: DecodedPicture, seconds: Double)
+    /// Hold the clock, the sound and the picture where they are, or go on from there. What is
+    /// enqueued meanwhile waits; an anchor made meanwhile starts held.
+    func setPaused(_ paused: Bool)
+    /// Show this picture now, without a running clock (after `flush`; scrubbing, a seek while paused).
+    func presentStill(_ picture: DecodedPicture, seconds: Double)
+    /// Nothing will play for a while (after `flush`): let go of the audio output.
+    func releaseOutput()
     /// Interleaved float PCM at unwrapped stream time `seconds`.
     func enqueueAudio(_ samples: UnsafePointer<Float>, frames: Int, channels: Int, sampleRate: Int, seconds: Double)
 }
@@ -81,7 +88,12 @@ public final class MediaPipeline<Presenter: MediaPresenter>: @unchecked Sendable
     private var windowStart = monotonicSeconds() // monotonic: a wall-clock change must not stall the status
     private var lastScrambledSelected: Int64 = 0
     private var pendingBytes = 0
+    /// Bumped by `restart`: input queued before it is dropped (`pendingLock`).
+    private var inputEpoch = 0
     private let pendingLock = Lock()
+    /// Seeking in a file (`restart(still: true)`): decode only until the first picture and show that.
+    private var stillMode = false
+    private var stillShown = false
     private var captions = CaptionDecoder()
     private var superimpose = CaptionDecoder()
     private var captionLanguage = 0
@@ -131,9 +143,14 @@ public final class MediaPipeline<Presenter: MediaPresenter>: @unchecked Sendable
             return
         }
         pendingBytes += data.count
+        let epoch = inputEpoch
         pendingLock.unlock()
         queue.async { [self] in
-            pendingLock.lock(); pendingBytes -= data.count; pendingLock.unlock()
+            pendingLock.lock()
+            pendingBytes -= data.count
+            let isCurrent = epoch == inputEpoch
+            pendingLock.unlock()
+            guard isCurrent else { return }
             demuxer.feed(data)
             deliverCaptions()
             bytesWindow += data.count
@@ -148,6 +165,8 @@ public final class MediaPipeline<Presenter: MediaPresenter>: @unchecked Sendable
             video = nil
             audio = nil
             unwrap.reset()
+            stillMode = false
+            presenter.setPaused(false)
             presenter.flush()
             resetCaptions()
             resetStatus()
@@ -164,12 +183,61 @@ public final class MediaPipeline<Presenter: MediaPresenter>: @unchecked Sendable
             demuxer.preferredServiceID = nil
             demuxer.audioIndex = 0
             unwrap.reset()
+            stillMode = false
+            presenter.setPaused(false)
             presenter.clear()
             resetCaptions()
             resetStatus()
             dualMonoVotes = 0
             let s = status
             main { $0.onStatus?(s) }
+        }
+    }
+
+    // MARK: - Files (TSFilePlayer)
+
+    /// Hold playback where it is, or go on (recorded files; `reset` and `stop` end the hold).
+    public func setPaused(_ paused: Bool) {
+        queue.async { [self] in presenter.setPaused(paused) }
+    }
+
+    /// The input continues at another place of the same recording: drops what is queued, keeping the
+    /// picture, the tables and the selection. When this returns, nothing of the old place is
+    /// decoded or played any more. With `still`, only the first picture from there is wanted: feed
+    /// it with `feedStill`, and call this again to play. Not from a callback.
+    public func restart(still: Bool) {
+        pendingLock.withLock { inputEpoch &+= 1 }
+        queue.sync {
+            let wasStill = stillMode
+            stillMode = still
+            stillShown = false
+            streamGeneration &+= 1
+            demuxer.skip()
+            video = nil
+            audio = nil
+            unwrap.reset()
+            clearCaptions()
+            // Between stills there is nothing to flush: only the picture is replaced.
+            if !(still && wasStill) { presenter.flush() }
+            if let sel = demuxer.selection { makeDecoders(sel, restarting: true) }
+        }
+    }
+
+    /// Paused for long: `restart(still: true)` without a new picture, and the audio output closed.
+    public func park() {
+        restart(still: true)
+        queue.sync { presenter.releaseOutput() }
+    }
+
+    /// Feeds input after `restart(still: true)`, decoding it before this returns. True once the
+    /// picture is shown, or when there will be none (radio, video off). Not from a callback.
+    public func feedStill(_ data: Data) -> Bool {
+        queue.sync {
+            func done() -> Bool {
+                stillShown || !stillMode || !videoEnabled || demuxer.selection.map { $0.video == nil } ?? false
+            }
+            if !done() { demuxer.feed(data) }
+            return done()
         }
     }
 
@@ -256,7 +324,8 @@ public final class MediaPipeline<Presenter: MediaPresenter>: @unchecked Sendable
         main { $0.onSelectionChanged?(sel) }
     }
 
-    private func makeDecoders(_ sel: StreamSelection, keepClock: Bool = false) {
+    /// `restarting`: the same stream from another place (the presenter has been flushed already).
+    private func makeDecoders(_ sel: StreamSelection, keepClock: Bool = false, restarting: Bool = false) {
         if sel.caption?.pid != captionPID || sel.superimpose?.pid != superimposePID {
             captionPID = sel.caption?.pid
             superimposePID = sel.superimpose?.pid
@@ -275,7 +344,7 @@ public final class MediaPipeline<Presenter: MediaPresenter>: @unchecked Sendable
         if let a = sel.audio {
             if audio?.pid != a.pid || audio?.streamType != a.streamType {
                 audio = MediaDecoder(streamType: a.streamType, pid: a.pid, hardware: false, deinterlace: .off)
-                setDualMonoDetected(false)
+                if restarting { applyDualMono() } else { setDualMonoDetected(false) }
                 audio?.onAudio = { [weak self] s, f, c, r, pts in self?.presentAudio(s, f, c, r, pts) }
                 flushed = true
             }
@@ -284,7 +353,7 @@ public final class MediaPipeline<Presenter: MediaPresenter>: @unchecked Sendable
             setDualMonoDetected(false)
         }
         presenter.setExpectsAudio(audio != nil)
-        if flushed { presenter.flush() }
+        if flushed && !restarting { presenter.flush() }
         if videoEnabled {
             status.videoCodec = video?.description ?? (sel.video.map { "\($0.codecName) (未対応)" } ?? "")
         }
@@ -292,6 +361,7 @@ public final class MediaPipeline<Presenter: MediaPresenter>: @unchecked Sendable
     }
 
     private func handlePES(_ track: TSDemuxer.Track, _ info: ElementaryStreamInfo, _ pes: PESPacket) {
+        if stillMode && (stillShown || track != .video) { return }
         switch track {
         case .video:
             if !videoEnabled { return }
@@ -368,12 +438,17 @@ public final class MediaPipeline<Presenter: MediaPresenter>: @unchecked Sendable
     }
 
     private func resetCaptions() {
+        clearCaptions()
+        main { $0.onCaptionLanguages?([]) }
+    }
+
+    /// Starts over with the same caption stream (the languages known to the app stay).
+    private func clearCaptions() {
         captions.reset()
         superimpose.reset()
         lastCaptionText = nil
         captions.languageIndex = captionLanguage
         pendingCaptions.removeAll()
-        main { $0.onCaptionLanguages?([]) }
         if shownCaption != CaptionFrame() {
             shownCaption = CaptionFrame()
             main { $0.onCaption?(CaptionFrame()) }
@@ -400,6 +475,12 @@ public final class MediaPipeline<Presenter: MediaPresenter>: @unchecked Sendable
 
     private func presentVideo(_ picture: DecodedPicture, _ pts: Int64?) {
         guard let pts else { return }
+        if stillMode {
+            guard !stillShown else { return }
+            stillShown = true
+            presenter.presentStill(picture, seconds: Double(pts) / 90000)
+            return
+        }
         presenter.enqueueVideo(picture, seconds: Double(pts) / 90000) // already unwrapped
     }
 

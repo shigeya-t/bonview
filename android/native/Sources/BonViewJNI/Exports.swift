@@ -116,7 +116,14 @@ public func bv_session_set_deinterlace(_ handle: Int64, _ mode: Int32) {
 /// Stop decoding video while nothing shows it (in the background); audio and captions go on.
 @_cdecl("bv_session_set_video_enabled")
 public func bv_session_set_video_enabled(_ handle: Int64, _ on: Bool) {
-    session(handle)?.player.setVideoEnabled(on)
+    session(handle)?.setVideoEnabled(on)
+}
+
+/// Controls the recorded TS that is open: `command` is a `FileCommand`, `value` its seconds or direction.
+@_cdecl("bv_session_file_control")
+public func bv_session_file_control(_ handle: Int64, _ command: Int32, _ value: Double) {
+    guard let command = FileCommand(rawValue: command), value.isFinite else { return }
+    session(handle)?.controlFile(command, value: value)
 }
 
 @_cdecl("bv_session_captions")

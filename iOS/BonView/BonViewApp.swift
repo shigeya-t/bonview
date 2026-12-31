@@ -25,7 +25,7 @@ struct BonViewApp: App {
                 .environment(pip)
                 .environment(ads)
                 .onOpenURL { url in
-                    // Opened in place from Files (TSFileSource holds the security scope while reading).
+                    // Opened in place from Files (`TSFile` holds the security scope while open).
                     model.openFile(url)
                 }
                 .onAppear {
@@ -45,16 +45,16 @@ struct BonViewApp: App {
                     ads.start()
                 }
                 .onChange(of: model.state) { _, state in
-                    // Keep the screen on while something is playing.
-                    switch state {
-                    case .connected, .playingFile: UIApplication.shared.isIdleTimerDisabled = true
-                    default: UIApplication.shared.isIdleTimerDisabled = false
-                    }
+                    updateIdleTimer()
                     // Take the audio (stopping other apps' playback) only when something plays.
                     switch state {
                     case .connecting, .connected, .playingFile: NowPlaying.activateAudioSession()
                     default: break
                     }
+                }
+                .onChange(of: model.isFilePaused) { _, paused in
+                    updateIdleTimer()
+                    if !paused, model.isFileOpen { NowPlaying.activateAudioSession() }
                 }
         }
         .onChange(of: backgroundPlayback) { _, on in pip?.setAutomaticStart(on) }
@@ -63,12 +63,11 @@ struct BonViewApp: App {
             case .background:
                 model.saveProfilesNow()
                 let live = model.state == .connected || model.state == .connecting
-                var file = false
-                if case .playingFile = model.state { file = true }
+                let file = model.isFileOpen
                 if pip?.isActive == true || (backgroundPlayback && (live || file)) {
                     // Audio continues. Stop decoding video unless the picture moved to a PiP window
                     // (which may start just after this; PictureInPicture re-enables video when it does).
-                    if pip?.isActive != true { model.player.setVideoEnabled(false) }
+                    if pip?.isActive != true { model.setVideoEnabled(false) }
                     resumeOnActive = live
                     model.saveEPG()
                 } else if live {
@@ -76,13 +75,16 @@ struct BonViewApp: App {
                     resumeOnActive = true
                     model.disconnect()
                 } else if file {
-                    model.disconnect()
+                    // Stays open where it is.
+                    model.setFilePaused(true)
+                    model.setVideoEnabled(false)
                 }
                 // After the saves above (same file queue): share what this device collected.
                 model.exportSharedFiles()
             case .active:
-                model.player.setVideoEnabled(true)
+                model.setVideoEnabled(true)
                 switch model.state {
+                case .playingFile where model.isFilePaused: break
                 case .connecting, .connected, .playingFile: NowPlaying.activateAudioSession()
                 default: break
                 }
@@ -97,6 +99,15 @@ struct BonViewApp: App {
             default:
                 break
             }
+        }
+    }
+
+    /// Keep the screen on while something is playing.
+    private func updateIdleTimer() {
+        switch model.state {
+        case .connected: UIApplication.shared.isIdleTimerDisabled = true
+        case .playingFile: UIApplication.shared.isIdleTimerDisabled = !model.isFilePaused
+        default: UIApplication.shared.isIdleTimerDisabled = false
         }
     }
 }

@@ -18,6 +18,7 @@ import android.media.AudioManager
 import android.media.MediaMetadata
 import android.media.session.MediaSession
 import android.media.session.PlaybackState
+import android.os.Bundle
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
@@ -25,13 +26,15 @@ import android.os.SystemClock
 import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
 import io.github.shigeya_t.bonview.SessionState.Connection
+import kotlin.math.abs
 
 /**
  * The media session (lock screen, the system media controls, headset buttons), audio focus and
  * the notification of the background playback service.
  *
  * Live TV cannot pause: pause and stop release the stream and the tuner, play connects again
- * (as on iOS); next / previous step through the channel list.
+ * (as on iOS); next / previous step through the channel list. A recorded file pauses, seeks and
+ * skips back / forward.
  */
 class MediaControls(private val context: Context, private val model: PlayerModel) {
   private val session = MediaSession(context, "BonView")
@@ -44,6 +47,12 @@ class MediaControls(private val context: Context, private val model: PlayerModel
   private var logo: Bitmap? = null
   private var playing = false
   private var lastKey = ""
+  private var paused = false
+  private var file: SessionState.FileProgress? = null
+  /** When [file]'s position was last given to the session, which counts on from there. */
+  private var fileUpdatedAt = 0L
+  /** The file was paused by a call or an alarm: play on when it is over. Any other pause or play clears it. */
+  var resumeOnFocus = false
   private var hasFocus = false
   private var noisyRegistered = false
 
@@ -64,10 +73,10 @@ class MediaControls(private val context: Context, private val model: PlayerModel
     .setOnAudioFocusChangeListener(::focusChanged, main)
     .build()
 
-  /** Headphones unplugged / Bluetooth gone: stop rather than play out of the speaker. */
+  /** Headphones unplugged / Bluetooth gone: pause or stop rather than play out of the speaker. */
   private val noisy = object : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
-      if (intent.action == AudioManager.ACTION_AUDIO_BECOMING_NOISY) model.stopPlayback(byUser = true)
+      if (intent.action == AudioManager.ACTION_AUDIO_BECOMING_NOISY) model.pause()
     }
   }
 
@@ -77,10 +86,14 @@ class MediaControls(private val context: Context, private val model: PlayerModel
     )
     session.setCallback(object : MediaSession.Callback() {
       override fun onPlay() = model.play()
-      override fun onPause() = model.stopPlayback(byUser = true)
+      override fun onPause() = model.pause()
       override fun onStop() = model.stopPlayback(byUser = true)
       override fun onSkipToNext() = model.stepChannel(1)
       override fun onSkipToPrevious() = model.stepChannel(-1)
+      override fun onSeekTo(pos: Long) = model.seekFile(pos / 1000.0)
+      override fun onRewind() = model.skipFileBack()
+      override fun onFastForward() = model.skipFileForward()
+      override fun onCustomAction(action: String, extras: Bundle?) = handle(action)
     }, main)
     session.setSessionActivity(openApp(context))
   }
@@ -92,13 +105,22 @@ class MediaControls(private val context: Context, private val model: PlayerModel
   fun update(s: SessionState) {
     val nowPlaying = s.isPlaying
     val streaming = s.connection == Connection.CONNECTED || s.connection == Connection.FILE
-    if (nowPlaying) acquireFocus() else releaseFocus()
+    // A paused file keeps what it has, and asks again when it plays on.
+    if (!nowPlaying) releaseFocus() else if (!s.isPaused) acquireFocus()
 
     val channel = s.currentService?.name ?: s.current?.name ?: s.fileName ?: ""
     val event = if (streaming && !s.tuning) s.present else null
-    val key = "${s.connection}|$channel|${event?.id}|${event?.title}|${s.logoVersion}"
+    val f = s.file
+    // The session counts on by itself: only jumps are news.
+    val moved = f != null && abs(f.position - expectedFilePosition()) > 1.5
+    val key = "${s.connection}|$channel|${event?.id}|${event?.title}|${s.logoVersion}|${f?.copy(position = 0.0)}" +
+      if (moved) "|${f.position}" else lastMoved
     if (key == lastKey) return
     lastKey = key
+    lastMoved = if (moved) "|${f.position}" else lastMoved
+    file = f
+    fileUpdatedAt = SystemClock.elapsedRealtime()
+    paused = s.isPaused
     playing = nowPlaying
     title = event?.title ?: channel.ifEmpty { "BonView" }
     text = if (event != null) channel else if (s.connection == Connection.CONNECTING) "接続中…" else ""
@@ -107,11 +129,14 @@ class MediaControls(private val context: Context, private val model: PlayerModel
     val metadata = MediaMetadata.Builder()
       .putString(MediaMetadata.METADATA_KEY_TITLE, title)
       .putString(MediaMetadata.METADATA_KEY_ARTIST, if (event != null) channel else "BonView")
-    // The programme's progress as the position (seeking is not offered).
+    // Live, the programme's progress as the position (seeking is not offered).
     var position = PlaybackState.PLAYBACK_POSITION_UNKNOWN
     val start = event?.start
     val duration = event?.duration
-    if (start != null && duration != null && duration > 0) {
+    if (f != null) {
+      f.duration?.let { metadata.putLong(MediaMetadata.METADATA_KEY_DURATION, (it * 1000).toLong()) }
+      position = (f.position * 1000).toLong()
+    } else if (start != null && duration != null && duration > 0) {
       metadata.putLong(MediaMetadata.METADATA_KEY_DURATION, (duration * 1000).toLong())
       position = ((System.currentTimeMillis() - start * 1000).toLong()).coerceIn(0, (duration * 1000).toLong())
     }
@@ -119,7 +144,13 @@ class MediaControls(private val context: Context, private val model: PlayerModel
     session.setMetadata(metadata.build())
 
     val state = when (s.connection) {
-      Connection.CONNECTED, Connection.FILE -> PlaybackState.STATE_PLAYING
+      Connection.CONNECTED -> PlaybackState.STATE_PLAYING
+      Connection.FILE -> when {
+        paused -> PlaybackState.STATE_PAUSED
+        f != null && f.scanSpeed > 0 -> PlaybackState.STATE_FAST_FORWARDING
+        f != null && f.scanSpeed < 0 -> PlaybackState.STATE_REWINDING
+        else -> PlaybackState.STATE_PLAYING
+      }
       Connection.CONNECTING -> PlaybackState.STATE_BUFFERING
       Connection.FAILED -> PlaybackState.STATE_ERROR
       Connection.IDLE -> PlaybackState.STATE_STOPPED
@@ -127,10 +158,21 @@ class MediaControls(private val context: Context, private val model: PlayerModel
     session.setPlaybackState(
       PlaybackState.Builder()
         .setActions(
-          PlaybackState.ACTION_PLAY or PlaybackState.ACTION_PAUSE or PlaybackState.ACTION_PLAY_PAUSE or
-            PlaybackState.ACTION_STOP or PlaybackState.ACTION_SKIP_TO_NEXT or PlaybackState.ACTION_SKIP_TO_PREVIOUS,
+          PlaybackState.ACTION_PLAY or PlaybackState.ACTION_PAUSE or PlaybackState.ACTION_PLAY_PAUSE or PlaybackState.ACTION_STOP or
+            when {
+              s.connection != Connection.FILE -> PlaybackState.ACTION_SKIP_TO_NEXT or PlaybackState.ACTION_SKIP_TO_PREVIOUS
+              f?.canSeek == true -> PlaybackState.ACTION_SEEK_TO or PlaybackState.ACTION_REWIND or PlaybackState.ACTION_FAST_FORWARD
+              else -> 0L
+            },
         )
-        .setState(state, position, if (streaming) 1f else 0f, SystemClock.elapsedRealtime())
+        .apply {
+          // Android 13+ takes the buttons from here, not from the notification.
+          if (f?.canSeek == true) {
+            addCustomAction(ACTION_SKIP_BACK, "10秒戻る", R.drawable.ic_skip_back)
+            addCustomAction(ACTION_SKIP_FORWARD, "30秒進む", R.drawable.ic_skip_forward)
+          }
+        }
+        .setState(state, position, if (streaming) fileRate(f) else 0f, SystemClock.elapsedRealtime())
         // Not the error text: it can hold the server's address, and the media session is visible
         // to other apps (controllers, the lock screen).
         .apply { if (s.connection == Connection.FAILED) setErrorMessage("接続できません") }
@@ -143,7 +185,20 @@ class MediaControls(private val context: Context, private val model: PlayerModel
     else if (serviceState == ServiceState.RUNNING) notifications.notify(NOTIFICATION_ID, notification())
   }
 
-  /** The notification of [PlaybackService]: the programme, the station logo, channel and stop buttons. */
+  private var lastMoved = ""
+
+  /** Times real time. */
+  private fun fileRate(f: SessionState.FileProgress?): Float = when {
+    f == null -> 1f
+    f.isPaused -> 0f
+    f.scanSpeed != 0 -> f.scanSpeed.toFloat()
+    else -> 1f
+  }
+
+  private fun expectedFilePosition(): Double =
+    file?.let { it.position + (SystemClock.elapsedRealtime() - fileUpdatedAt) / 1000.0 * fileRate(it) } ?: 0.0
+
+  /** The notification of [PlaybackService]: the programme, the station logo, channel (or skip) and stop (or pause) buttons. */
   fun notification(): Notification {
     fun action(icon: Int, label: String, action: String) =
       Notification.Action.Builder(android.graphics.drawable.Icon.createWithResource(context, icon), label, actionIntent(context, action)).build()
@@ -157,9 +212,17 @@ class MediaControls(private val context: Context, private val model: PlayerModel
       .setCategory(Notification.CATEGORY_TRANSPORT)
       .setOngoing(true)
       .setShowWhen(false)
-      .addAction(action(R.drawable.ic_skip_previous, "前のチャンネル", ACTION_PREVIOUS))
-      .addAction(action(R.drawable.ic_stop, "停止", ACTION_STOP))
-      .addAction(action(R.drawable.ic_skip_next, "次のチャンネル", ACTION_NEXT))
+      .apply {
+        if (file != null) {
+          addAction(action(R.drawable.ic_skip_back, "10秒戻る", ACTION_SKIP_BACK))
+          addAction(if (paused) action(R.drawable.ic_play, "再生", ACTION_PLAY) else action(R.drawable.ic_pause, "一時停止", ACTION_PAUSE))
+          addAction(action(R.drawable.ic_skip_forward, "30秒進む", ACTION_SKIP_FORWARD))
+        } else {
+          addAction(action(R.drawable.ic_skip_previous, "前のチャンネル", ACTION_PREVIOUS))
+          addAction(action(R.drawable.ic_stop, "停止", ACTION_STOP))
+          addAction(action(R.drawable.ic_skip_next, "次のチャンネル", ACTION_NEXT))
+        }
+      }
       .setStyle(Notification.MediaStyle().setMediaSession(session.sessionToken).setShowActionsInCompactView(0, 1, 2))
       .build()
   }
@@ -211,6 +274,9 @@ class MediaControls(private val context: Context, private val model: PlayerModel
       ACTION_NEXT -> model.stepChannel(1)
       ACTION_STOP -> model.stopPlayback(byUser = true)
       ACTION_PLAY -> model.play()
+      ACTION_PAUSE -> model.pause()
+      ACTION_SKIP_BACK -> model.skipFileBack()
+      ACTION_SKIP_FORWARD -> model.skipFileForward()
     }
   }
 
@@ -246,16 +312,25 @@ class MediaControls(private val context: Context, private val model: PlayerModel
 
   private fun focusChanged(change: Int) {
     when (change) {
-      // Another app plays now: release the stream (returning to the app connects again).
+      // Another app plays now: release the stream (returning to the app connects again) or pause the file.
       AudioManager.AUDIOFOCUS_LOSS -> {
         hasFocus = false
-        model.stopPlayback(byUser = false)
+        if (model.fileOpen) model.setFilePaused(true) else model.stopPlayback(byUser = false)
       }
-      // A call or an alarm: silent until it is over.
-      AudioManager.AUDIOFOCUS_LOSS_TRANSIENT -> model.setFocusMuted(true)
+      // A call or an alarm: silent, or paused, until it is over.
+      AudioManager.AUDIOFOCUS_LOSS_TRANSIENT ->
+        if (model.fileOpen) {
+          if (!model.state.value.isPaused) {
+            model.setFilePaused(true)
+            resumeOnFocus = true
+          }
+        } else {
+          model.setFocusMuted(true)
+        }
       AudioManager.AUDIOFOCUS_GAIN -> {
         hasFocus = true
         model.setFocusMuted(false)
+        if (resumeOnFocus) model.play()
       }
     }
   }
@@ -270,6 +345,9 @@ class MediaControls(private val context: Context, private val model: PlayerModel
     const val ACTION_NEXT = "io.github.shigeya_t.bonview.NEXT"
     const val ACTION_STOP = "io.github.shigeya_t.bonview.STOP"
     const val ACTION_PLAY = "io.github.shigeya_t.bonview.PLAY"
+    const val ACTION_PAUSE = "io.github.shigeya_t.bonview.PAUSE"
+    const val ACTION_SKIP_BACK = "io.github.shigeya_t.bonview.SKIP_BACK"
+    const val ACTION_SKIP_FORWARD = "io.github.shigeya_t.bonview.SKIP_FORWARD"
 
     fun actionIntent(context: Context, action: String): PendingIntent = PendingIntent.getBroadcast(
       context, action.hashCode(),

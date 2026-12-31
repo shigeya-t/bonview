@@ -52,6 +52,7 @@ static void j_select_caption_language(JNIEnv *env, jclass cls, jlong s, jint ind
 static void j_set_dual_mono(JNIEnv *env, jclass cls, jlong s, jint mode) { bv_session_set_dual_mono(s, mode); }
 static void j_set_deinterlace(JNIEnv *env, jclass cls, jlong s, jint mode) { bv_session_set_deinterlace(s, mode); }
 static void j_set_video_enabled(JNIEnv *env, jclass cls, jlong s, jboolean on) { bv_session_set_video_enabled(s, on); }
+static void j_file_control(JNIEnv *env, jclass cls, jlong s, jint command, jdouble value) { bv_session_file_control(s, command, value); }
 
 static jbyteArray j_captions(JNIEnv *env, jclass cls, jlong s) {
     size_t n = 0;
@@ -134,6 +135,7 @@ static const JNINativeMethod methods[] = {
     {"setDualMono", "(JI)V", (void *)j_set_dual_mono},
     {"setDeinterlace", "(JI)V", (void *)j_set_deinterlace},
     {"setVideoEnabled", "(JZ)V", (void *)j_set_video_enabled},
+    {"fileControl", "(JID)V", (void *)j_file_control},
     {"captions", "(J)[B", (void *)j_captions},
     {"logo", "(JII)[B", (void *)j_logo},
     {"state", "(JJ)[B", (void *)j_state},

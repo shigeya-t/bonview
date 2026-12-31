@@ -11,7 +11,8 @@ private let audioLog = Logger(subsystem: "BonView", category: "audio-session")
 /// Control Center, CarPlay-style controls).
 ///
 /// Live TV cannot pause: pause stops the stream and releases the tuner, play connects again.
-/// Next / previous track step through the channel list.
+/// Next / previous track step through the channel list. A recorded file does pause, and has the
+/// skip buttons and the scrubber instead.
 @MainActor
 final class NowPlaying {
     private let model: AppModel
@@ -21,6 +22,10 @@ final class NowPlaying {
     /// Something was playing since launch (keeps the app in Control Center after a stop).
     private var hasPlayed = false
     private var lastInfoKey = ""
+    /// The file position last published, and when: the system goes on from it by itself.
+    private var publishedPosition: (seconds: Double, at: TimeInterval, rate: Double)?
+    /// A call or Siri paused the file.
+    private var pausedByInterruption = false
     private var observers: [NSObjectProtocol] = []
     /// The user stopped playback (Control Center, headphones, lock screen).
     var onUserStop: (() -> Void)?
@@ -44,29 +49,52 @@ final class NowPlaying {
         Self.configureAudioSession()
         let center = MPRemoteCommandCenter.shared()
         center.playCommand.addTarget { [weak self] _ in self?.play() ?? .commandFailed }
-        center.pauseCommand.addTarget { [weak self] _ in self?.stop() ?? .commandFailed }
+        center.pauseCommand.addTarget { [weak self] _ in self?.pause() ?? .commandFailed }
         center.stopCommand.addTarget { [weak self] _ in self?.stop() ?? .commandFailed }
         center.togglePlayPauseCommand.addTarget { [weak self] _ in
             guard let self else { return .commandFailed }
-            return self.isPlaying ? self.stop() : self.play()
+            return self.model.isPlaying ? self.pause() : self.play()
         }
         center.nextTrackCommand.addTarget { [weak self] _ in self?.step(1) ?? .commandFailed }
         center.previousTrackCommand.addTarget { [weak self] _ in self?.step(-1) ?? .commandFailed }
-        for c in [center.seekForwardCommand, center.seekBackwardCommand, center.skipForwardCommand,
-                  center.skipBackwardCommand, center.changePlaybackPositionCommand, center.changePlaybackRateCommand] {
-            c.isEnabled = false
+        for c in [center.seekForwardCommand, center.seekBackwardCommand, center.changePlaybackRateCommand] { c.isEnabled = false }
+        // Enabled while a file is open (`updateCommands`).
+        center.skipBackwardCommand.preferredIntervals = [NSNumber(value: FileSkip.back)]
+        center.skipForwardCommand.preferredIntervals = [NSNumber(value: FileSkip.forward)]
+        center.skipBackwardCommand.addTarget { [weak self] _ in self?.seekFile { $0.skipFile(by: -FileSkip.back) } ?? .commandFailed }
+        center.skipForwardCommand.addTarget { [weak self] _ in self?.seekFile { $0.skipFile(by: FileSkip.forward) } ?? .commandFailed }
+        center.changePlaybackPositionCommand.addTarget { [weak self] event in
+            guard let event = event as? MPChangePlaybackPositionCommandEvent else { return .commandFailed }
+            let t = event.positionTime
+            return self?.seekFile { $0.seekFile(to: t) } ?? .commandFailed
         }
+        updateCommands()
 
         let nc = NotificationCenter.default
         observers.append(nc.addObserver(forName: AVAudioSession.interruptionNotification, object: nil, queue: .main) { [weak self] n in
             guard let raw = n.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt,
-                  AVAudioSession.InterruptionType(rawValue: raw) == .ended else { return }
+                  let type = AVAudioSession.InterruptionType(rawValue: raw) else { return }
+            guard type == .ended else {
+                MainActor.assumeIsolated {
+                    guard let self, self.model.isFileOpen, self.model.isPlaying else { return }
+                    self.pausedByInterruption = true
+                    self.model.setFilePaused(true)
+                }
+                return
+            }
             let options = AVAudioSession.InterruptionOptions(rawValue: n.userInfo?[AVAudioSessionInterruptionOptionKey] as? UInt ?? 0)
             MainActor.assumeIsolated {
                 // Phone call / Siri over: take the audio back only when the system says to (the
                 // user may have started other audio meanwhile; play resumes it then).
-                guard let self, self.isPlaying, options.contains(.shouldResume) else { return }
-                self.resume()
+                guard let self else { return }
+                let resumesFile = self.pausedByInterruption
+                self.pausedByInterruption = false
+                guard self.model.isActive, options.contains(.shouldResume) else { return }
+                if !self.model.isFileOpen {
+                    self.resume()
+                } else if resumesFile {
+                    _ = self.play()
+                }
             }
         })
         observers.append(nc.addObserver(forName: AVAudioSession.routeChangeNotification, object: nil, queue: .main) { [weak self] n in
@@ -75,8 +103,8 @@ final class NowPlaying {
                 audioLog.info("route change reason=\(reason?.rawValue ?? 999, privacy: .public) outputs=\(AVAudioSession.sharedInstance().currentRoute.outputs.map(\.portType.rawValue).joined(separator: ","), privacy: .public) \(AVAudioSession.sharedInstance().currentRoute.outputs.map(\.portName).joined(separator: ","), privacy: .private)")
                 guard let self else { return }
                 // Headphones unplugged / Bluetooth gone: stop rather than play out of the speaker.
-                if reason == .oldDeviceUnavailable, self.isPlaying {
-                    _ = self.stop()
+                if reason == .oldDeviceUnavailable, self.model.isPlaying {
+                    _ = self.pause()
                     return
                 }
                 self.applyRouteLatency()
@@ -86,16 +114,14 @@ final class NowPlaying {
         observe()
     }
 
-    private var isPlaying: Bool {
-        switch model.state {
-        case .connected, .connecting, .playingFile: return true
-        default: return false
-        }
-    }
-
     private func play() -> MPRemoteCommandHandlerStatus {
+        if model.isFileOpen {
+            Self.activateAudioSession()
+            model.setFilePaused(false)
+            return .success
+        }
         guard model.currentProfile != nil else { return .noActionableNowPlayingItem }
-        if isPlaying {
+        if model.isActive {
             // Still connected but the audio was taken by an interruption that did not resume.
             resume()
         } else {
@@ -110,8 +136,32 @@ final class NowPlaying {
         model.player.resync()
     }
 
+    /// Live TV can't pause: it stops.
+    private func pause() -> MPRemoteCommandHandlerStatus {
+        guard model.isFileOpen else { return stop() }
+        model.setFilePaused(true)
+        return .success
+    }
+
+    private func seekFile(_ body: (AppModel) -> Void) -> MPRemoteCommandHandlerStatus {
+        guard model.fileProgress?.canSeek == true else { return .commandFailed }
+        body(model)
+        return .success
+    }
+
+    /// A file has skip buttons and a scrubber where live TV has the channel buttons.
+    private func updateCommands() {
+        let center = MPRemoteCommandCenter.shared()
+        let file = model.isFileOpen
+        let seekable = model.fileProgress?.canSeek ?? false
+        for c in [center.nextTrackCommand, center.previousTrackCommand] where c.isEnabled == file { c.isEnabled = !file }
+        for c in [center.skipForwardCommand, center.skipBackwardCommand, center.changePlaybackPositionCommand] where c.isEnabled != seekable {
+            c.isEnabled = seekable
+        }
+    }
+
     private func stop() -> MPRemoteCommandHandlerStatus {
-        if isPlaying {
+        if model.isActive {
             model.disconnect()
             onUserStop?()
         }
@@ -149,7 +199,9 @@ final class NowPlaying {
     }
 
     private func update() {
-        let playing = isPlaying
+        let playing = model.isPlaying
+        let file = model.fileProgress
+        updateCommands()
         let channel = model.channelTitle
         let event: EventInfo? = if case .connected = model.state { model.presentEvent } else { nil }
         let clock = model.programClock
@@ -157,18 +209,25 @@ final class NowPlaying {
         guard hasPlayed else { return }
 
         // Re-publish only when what is shown changes (the system extrapolates elapsed time).
-        let key = "\(playing)|\(channel)|\(event.map { "\($0.eventID)|\($0.title)" } ?? "-")"
-        guard key != lastInfoKey else { return }
+        let key = "\(playing)|\(channel)|\(event.map { "\($0.eventID)|\($0.title)" } ?? "-")|\(file?.duration ?? -1)|\(file?.scanSpeed ?? 0)"
+        let now = ProcessInfo.processInfo.systemUptime
+        let jumped = if let file, let p = publishedPosition { abs(p.seconds + (now - p.at) * p.rate - file.position) > 1.5 } else { false }
+        guard key != lastInfoKey || jumped else { return }
         lastInfoKey = key
+        let rate = playing ? file.map { $0.scanSpeed == 0 ? 1.0 : Double($0.scanSpeed) } ?? 1.0 : 0.0
+        publishedPosition = file.map { ($0.position, now, rate) }
 
         var info: [String: Any] = [
             MPMediaItemPropertyTitle: event?.title ?? channel,
             MPMediaItemPropertyArtist: event == nil ? "BonView" : channel,
             MPNowPlayingInfoPropertyMediaType: MPNowPlayingInfoMediaType.video.rawValue,
-            MPNowPlayingInfoPropertyPlaybackRate: playing ? 1.0 : 0.0,
+            MPNowPlayingInfoPropertyPlaybackRate: rate,
             MPNowPlayingInfoPropertyDefaultPlaybackRate: 1.0,
         ]
-        if let ev = event, let start = ev.start, let duration = ev.duration, duration > 0 {
+        if let file {
+            info[MPNowPlayingInfoPropertyElapsedPlaybackTime] = file.position
+            if let duration = file.duration { info[MPMediaItemPropertyPlaybackDuration] = duration }
+        } else if let ev = event, let start = ev.start, let duration = ev.duration, duration > 0 {
             // Programme progress as the scrubber (seeking is disabled).
             info[MPMediaItemPropertyPlaybackDuration] = duration
             info[MPNowPlayingInfoPropertyElapsedPlaybackTime] = min(max(0, (clock ?? Date()).timeIntervalSince(start)), duration)
