@@ -9,8 +9,9 @@ import org.json.JSONObject
  * (they are grabbed again). The file holds the servers' addresses, so it is only written where the
  * user picks.
  *
- * The format is meant to be shared with the Apple apps, so everything in it is in their form
- * (`Tests/ChannelScanTests/SettingsFileTests.swift` decodes a sample with their types):
+ * The Apple apps write and read the same file (`Sources/ChannelScan/SettingsFile.swift`, tested with
+ * a sample of this one in `Tests/ChannelScanTests/SettingsFileTests.swift`), so everything in it is
+ * in their form; keep the two in step:
  *
  * ```
  * { "format": "BonViewSettings", "version": 1,
@@ -24,6 +25,10 @@ import org.json.JSONObject
  *   "preferences": { "showCaptions": Bool, "captionStyle": "broadcast" | "simple", "epgAutoGrab": Bool,
  *                    "backgroundPlayback": Bool, "deinterlaceMode": "off" | "frameRate" | "fieldRate", "volume": 0…1 } }
  * ```
+ *
+ * The Apple apps also write what only they have: both "config" and "tunnel", the Wake on LAN fields and
+ * `tsPacketBufSize` in "config", and the preferences `hardwareDecoding`, `screenshotFormat` and
+ * `screenshotIncludesCaptions`. Files from here lack them, and the Apple apps then keep their own.
  *
  * The keys inside "data" and "preferences" are the UserDefaults / SharedPreferences names (without
  * the ".<UUID>" suffix). UUIDs are compared ignoring case: Android writes them in lower case, Swift

@@ -1,4 +1,5 @@
 import BonDriver
+import ChannelScan
 import MediaCore
 import SwiftUI
 import UniformTypeIdentifiers
@@ -13,6 +14,7 @@ struct SettingsScreen: View {
     @State private var importKind: Importing = .config
     @State private var showImporter = false
     @State private var importError: String?
+    @State private var pendingSettings: SettingsFile?
     @AppStorage("backgroundPlayback") private var backgroundPlayback = true
 
     private enum Importing {
@@ -44,10 +46,11 @@ struct SettingsScreen: View {
                     .onDelete { model.profiles.remove(atOffsets: $0) }
                     Button("サーバーを追加") { add() }
                     Button("設定ファイルから読み込む…") { importKind = .config; showImporter = true }
+                    ExportSettingsButton(title: "設定を書き出す…")
                 } header: {
                     Text("BonDriver サーバー")
                 } footer: {
-                    Text("BonDriver_Proxy.ini / .conf や BonDriver_Tunnel の ini を読み込めます。")
+                    Text("BonDriver_Proxy.ini / .conf や BonDriver_Tunnel の ini、BonView で書き出した設定（ほかの端末のものも）を読み込めます。書き出すファイルには、サーバー（アドレスを含む）、チャンネルリスト、表示の設定が入ります。番組表は含みません。")
                 }
 
                 Section("チャンネル") {
@@ -124,6 +127,7 @@ struct SettingsScreen: View {
             .alert("読み込めませんでした", isPresented: Binding(get: { importError != nil }, set: { if !$0 { importError = nil } })) {
                 Button("OK") {}
             } message: { Text(importError ?? "") }
+            .settingsImportConfirmation($pendingSettings)
         }
     }
 
@@ -150,7 +154,10 @@ struct SettingsScreen: View {
                 model.openFile(url)
                 dismiss()
             case .config:
-                model.profiles.append(try ServerProfile.imported(from: url))
+                switch try ServerProfile.imported(from: url) {
+                case .server(let profile): model.profiles.append(profile)
+                case .settings(let file): pendingSettings = file
+                }
             }
         } catch {
             importError = String(describing: error)

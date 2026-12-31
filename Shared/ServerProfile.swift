@@ -63,23 +63,34 @@ struct ServerProfile: Codable, Identifiable, Hashable {
         var description: String { "設定ファイルとしては大きすぎます" }
     }
 
-    /// A profile from a BonDriver_Proxy.ini / .conf (Proxy) or BonDriver_*.ini (Tunnel) file.
-    static func imported(from url: URL) throws -> ServerProfile {
+    /// What 「設定ファイルから読み込む…」 found in a file.
+    enum Imported {
+        case server(ServerProfile)
+        /// BonView's own settings file, written on any platform.
+        case settings(SettingsFile)
+    }
+
+    /// A server from a BonDriver_Proxy.ini / .conf (Proxy) or BonDriver_*.ini (Tunnel) file, or the
+    /// contents of a BonView settings file.
+    static func imported(from url: URL) throws -> Imported {
         let ok = url.startAccessingSecurityScopedResource()
         defer { if ok { url.stopAccessingSecurityScopedResource() } }
-        // At most `maxConfigSize` is read (as on Android): a real one is a few KB.
+        // Read no more than a settings file may have, and accept an .ini only up to
+        // `maxConfigSize` (as on Android): a real one is a few KB.
         let handle = try FileHandle(forReadingFrom: url)
         defer { try? handle.close() }
-        let data = try handle.read(upToCount: maxConfigSize + 1) ?? Data()
+        let data = try handle.read(upToCount: SettingsFile.maxSize + 1) ?? Data()
+        guard data.count <= SettingsFile.maxSize else { throw ConfigFileTooLarge() }
+        if let settings = try SettingsFile.parse(data) { return .settings(settings) }
         guard data.count <= maxConfigSize else { throw ConfigFileTooLarge() }
         // Windows .ini files are usually Shift_JIS.
         let text = String(data: data, encoding: .utf8) ?? String(data: data, encoding: .shiftJIS) ?? ""
         let name = url.deletingPathExtension().lastPathComponent
         if TunnelConfig.looksLikeTunnelConfig(text) {
             // BonDriver_hoge.ini of BonDriver_Tunnel (origin defaults to the file name).
-            return ServerProfile(name: name, kind: .tunnel, tunnel: try TunnelConfig.parse(text, fileName: url.lastPathComponent))
+            return .server(ServerProfile(name: name, kind: .tunnel, tunnel: try TunnelConfig.parse(text, fileName: url.lastPathComponent)))
         }
-        return ServerProfile(name: name, kind: .proxy, config: try ProxyConfig.parse(text))
+        return .server(ServerProfile(name: name, kind: .proxy, config: try ProxyConfig.parse(text)))
     }
 
     static let sample = ServerProfile(name: "地デジ (PT3)", config: ProxyConfig(address: "192.168.0.10", port: 1192, bonDriver: "BonDriver_PT3-T.dll"),
@@ -156,6 +167,13 @@ enum Preferences {
         list.removeAll { new.contains($0) }
         list += new.sorted()
         UserDefaults.standard.set(Array(list.suffix(deletedProfilesLimit)), forKey: deletedProfilesKey)
+    }
+
+    /// These servers were added again (from a settings file).
+    static func forgetDeletedProfiles(_ ids: Set<UUID>) {
+        guard let list = UserDefaults.standard.stringArray(forKey: deletedProfilesKey) else { return }
+        let back = Set(ids.map(\.uuidString))
+        UserDefaults.standard.set(list.filter { !back.contains($0) }, forKey: deletedProfilesKey)
     }
 
     /// Everything stored for a deleted profile (removals of synced keys reach iCloud too).
