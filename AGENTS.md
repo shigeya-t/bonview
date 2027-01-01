@@ -264,6 +264,9 @@ A separate SwiftPM package depending on this one by path. `libBonViewJNI.so` = `
   output's late render calls are ignored by `outputID`.
 - **Swift exclusivity:** `self.scan?.x = self.scan?.y` on an `@Observable` property aborts at runtime.
   Copy to a local, mutate, assign back.
+- **SwiftUI `keyboardShortcut` mixes up an arrow key with and without ⇧ (macOS).** With both registered, which of the
+  two buttons runs for either key changes from launch to launch, so one test run proves nothing. `ArrowKeys` in
+  `macOS/BonView/ContentView.swift` takes ← / → from an `NSEvent` monitor instead.
 - **The EPG grab uses a second server connection.** With one tuner (or equal channel-lock priorities)
   BonDriverProxyEx may move the viewer's tuner; `checkTunerSharing` cancels the grab and retunes when the
   viewing stream's EIT p/f TSID turns into the channel being grabbed.

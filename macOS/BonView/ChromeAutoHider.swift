@@ -56,7 +56,9 @@ final class ChromeAutoHider {
         }
     }
 
-    private func activity() {
+    /// Input in the window; for what another event monitor used up before this one saw it.
+    func activity() {
+        guard isActive else { return }
         if hidden {
             hidden = false
             setHidden?(false)
