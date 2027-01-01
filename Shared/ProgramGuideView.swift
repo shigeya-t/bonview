@@ -5,6 +5,8 @@ import TSCore
 /// 番組表 window: one column per channel-list entry of a tuning space, one broadcast day
 /// (04:00–翌04:00 JST) at a time.
 struct ProgramGuideView: View {
+    /// Called after a channel was picked to watch: iOS closes the guide, which covers the picture there.
+    var onWatch: () -> Void = {}
     @Environment(AppModel.self) private var model
     @AppStorage("guideSpace") private var spaceName = ""
     @State private var dayOffset = 0
@@ -85,7 +87,7 @@ struct ProgramGuideView: View {
                                        description: Text("番組表にはチャンネルスキャンの結果を使います。"))
             } else if isSearching {
                 // Every tuning space.
-                GuideSearchResults(search: search, entries: entries)
+                GuideSearchResults(search: search, entries: entries, watch: watch)
             } else {
                 grid(entries.filter { $0.channel.spaceName == currentSpace })
             }
@@ -223,9 +225,15 @@ struct ProgramGuideView: View {
         .frame(height: height, alignment: .top)
     }
 
+    private func watch(_ e: AppModel.ScannedEntry) {
+        guard !model.isScanning else { return }
+        model.tune(e.tuningChannel, service: e.service.serviceID)
+        onWatch()
+    }
+
     private func header(_ e: AppModel.ScannedEntry) -> some View {
         Button {
-            model.tune(e.tuningChannel, service: e.service.serviceID)
+            watch(e)
         } label: {
             VStack(spacing: 0) {
                 HStack(spacing: 4) {
@@ -261,10 +269,10 @@ struct ProgramGuideView: View {
                     .frame(width: Self.columnWidth - 1, height: h, alignment: .topLeading)
                     .clipped()
                     .contentShape(Rectangle())
-                    .onTapGesture(count: 2) { model.tune(e.tuningChannel, service: e.service.serviceID) }
+                    .onTapGesture(count: 2) { watch(e) }
                     .onTapGesture { selected = id }
                     .popover(isPresented: Binding(get: { selected == id }, set: { if !$0 { selected = nil } }), arrowEdge: .trailing) {
-                        EventDetail(event: ev, entry: e)
+                        EventDetail(event: ev, entry: e, watch: watch)
                             .presentationCompactAdaptation(.popover)
                     }
                     .offset(y: y)
@@ -315,6 +323,7 @@ private struct GuideSearchResults: View {
     @Environment(AppModel.self) private var model
     let search: EPGSearch
     let entries: [AppModel.ScannedEntry]
+    let watch: (AppModel.ScannedEntry) -> Void
     @State private var selected: String?
     /// The last search: run again only when what it depends on changes, not on every redraw
     /// (opening a popover, the status bar's progress, …).
@@ -396,7 +405,7 @@ private struct GuideSearchResults: View {
         .buttonStyle(.plain)
         // Rows span the window: below the row rather than beside it.
         .popover(isPresented: Binding(get: { selected == id }, set: { if !$0 { selected = nil } }), arrowEdge: .bottom) {
-            EventDetail(event: ev, entry: e)
+            EventDetail(event: ev, entry: e, watch: watch)
                 .presentationCompactAdaptation(.popover)
         }
     }
@@ -407,6 +416,7 @@ private struct EventDetail: View {
     @Environment(AppModel.self) private var model
     let event: EventInfo
     let entry: AppModel.ScannedEntry
+    let watch: (AppModel.ScannedEntry) -> Void
 
     var body: some View {
         ScrollView {
@@ -421,9 +431,9 @@ private struct EventDetail: View {
                     }
                     Spacer(minLength: 8)
                     // At the top so it is reachable without scrolling long descriptions.
-                    Button("このチャンネルを視聴") { model.tune(entry.tuningChannel, service: entry.service.serviceID) }
+                    Button("このチャンネルを視聴") { watch(entry) }
                         .controlSize(.small)
-                        .disabled(model.state != .connected)
+                        .disabled(model.isScanning)
                 }
                 if let s = event.start {
                     Text("\(EventFormat.day.string(from: s)) \(EventFormat.timeRange(event))").font(.caption).monospacedDigit()
