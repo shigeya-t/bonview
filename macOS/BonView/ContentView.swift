@@ -125,15 +125,59 @@ private struct FileShortcuts: View {
     @Environment(AppModel.self) private var model
 
     var body: some View {
-        Group {
-            Button("再生 / 一時停止") { model.toggleFilePause() }.keyboardShortcut(.space, modifiers: [])
-            Button("10秒戻る") { model.skipFile(by: -FileSkip.back) }.keyboardShortcut(.leftArrow, modifiers: [])
-            Button("30秒進む") { model.skipFile(by: FileSkip.forward) }.keyboardShortcut(.rightArrow, modifiers: [])
-            Button("早戻し") { model.scanFile(forward: false) }.keyboardShortcut(.leftArrow, modifiers: .shift)
-            Button("早送り") { model.scanFile(forward: true) }.keyboardShortcut(.rightArrow, modifiers: .shift)
+        Button("再生 / 一時停止") { model.toggleFilePause() }
+            .keyboardShortcut(.space, modifiers: [])
+            .opacity(0)
+            .accessibilityHidden(true)
+            .background {
+                ArrowKeys { forward, shift in
+                    model.showChrome()
+                    if shift {
+                        model.scanFile(forward: forward)
+                    } else {
+                        model.skipFile(by: forward ? FileSkip.forward : -FileSkip.back)
+                    }
+                }
+            }
+    }
+}
+
+/// ← / → and ⇧← / ⇧→ in this window. Not `keyboardShortcut`: with an arrow key registered both with and
+/// without ⇧, SwiftUI picks one of the two at random (it changes from launch to launch).
+private struct ArrowKeys: NSViewRepresentable {
+    let action: (_ forward: Bool, _ shift: Bool) -> Void
+
+    func makeNSView(context: Context) -> MonitorView { MonitorView() }
+    func updateNSView(_ view: MonitorView, context: Context) { view.action = action }
+
+    final class MonitorView: NSView {
+        var action: ((_ forward: Bool, _ shift: Bool) -> Void)?
+        private var monitor: Any?
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            if let monitor { NSEvent.removeMonitor(monitor) }
+            monitor = window == nil ? nil : NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+                self?.handle(event) == true ? nil : event
+            }
         }
-        .opacity(0)
-        .accessibilityHidden(true)
+
+        deinit {
+            if let monitor { NSEvent.removeMonitor(monitor) }
+        }
+
+        /// Only keys for this window (a sheet has its own), and not while text is being edited.
+        private func handle(_ event: NSEvent) -> Bool {
+            guard let window, event.window === window, !(window.firstResponder is NSText) else { return false }
+            let modifiers = event.modifierFlags.intersection([.command, .option, .control, .shift])
+            guard modifiers.isEmpty || modifiers == .shift else { return false }
+            switch event.specialKey {
+            case .leftArrow: action?(false, !modifiers.isEmpty)
+            case .rightArrow: action?(true, !modifiers.isEmpty)
+            default: return false
+            }
+            return true
+        }
     }
 }
 

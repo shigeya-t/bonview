@@ -851,6 +851,9 @@ final class AppModel {
         }
     }
 
+    /// Brings back what full screen has hidden, as any input does.
+    func showChrome() { chromeHider.activity() }
+
     func toggleFullScreen() {
         videoHost?.window?.toggleFullScreen(nil)
     }
