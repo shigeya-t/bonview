@@ -97,6 +97,7 @@ BonView は、LAN 上の BonDriverProxy(Ex) / BonDriverTunnel サーバーに接
 ・横向きの全画面表示（スワイプでチャンネル切り替え）、タブレットの横画面ではサイドパネル表示
 ・ピクチャー・イン・ピクチャー、バックグラウンドでの音声再生、通知からの操作（スマートフォン・タブレット）
 ・Android TV では、リモコンで選局、番組表、番組情報、設定を操作
+・設定の書き出しと読み込み（機種変更や、ほかの端末の BonView との受け渡しに）
 ・TS ファイルの再生
 
 ■ ご注意
@@ -106,6 +107,8 @@ BonView は、LAN 上の BonDriverProxy(Ex) / BonDriverTunnel サーバーに接
 
 ソースコード（Mac 版・iPhone / iPad 版を含む）：https://github.com/shigeya-t/bonview
 ```
+
+「設定の書き出しと読み込み」の行は 2027-01-01 に足したもので、Play Console にはまだ入れていません。次に掲載情報を変えるときに差し替えます。
 
 ### グラフィック
 

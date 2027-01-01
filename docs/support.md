@@ -43,6 +43,15 @@ iPhone / iPad / Android は設定の「チャンネルスキャン」、Mac は�
 **番組表が空**
 番組表は放送から取得します。「番組表を取得」（iPhone / iPad は設定、Mac は「チューナー」メニュー、Android は番組表の画面）を使うと、サーバーに別の接続を開いて各チャンネルの番組表を集めます（空きチューナーが 1 つ必要です）。
 
+**機種変更するとき／ほかの端末に設定を移したい**
+元の端末で設定を書き出し、そのファイルを新しい端末で読み込んでください。サーバーの一覧、チャンネルリスト（スキャン結果、並び順、非表示）、表示の設定が移ります。番組表と局ロゴは含まないので、移したあとに取得し直してください。
+
+- iPhone / iPad / Android：設定の「設定を書き出す…」で保存し、「設定ファイルから読み込む…」で読み込みます。
+- Mac：設定の「BonDriver」タブの「書き出し…」で保存し、「読み込み…」で読み込みます。
+
+ファイルは Mac、iPhone / iPad、Android で共通です。読み込むと、同じサーバーはチャンネルリストごと置き換わり、ほかのサーバーはそのまま残ります。ファイルにはサーバーのアドレスが入るので、人に渡したり公開したりしないでください。
+iPhone / iPad 版は 1.2 以降、Mac 版は 0.1.24 以降で使えます。
+
 **広告について（iPhone / iPad 版、Android 版）**
 画面下に Google AdMob のバナー広告を表示しています。全画面表示と Android TV では広告を出しません。広告とデータの扱いはプライバシーポリシーをご覧ください。
 
@@ -58,6 +67,11 @@ BonView is a viewer for Japanese digital TV that connects to the user's own BonD
 server on the local network. The broadcast stream is played as it is, without re-encoding, so connecting and
 changing channels are instant. It needs such a server (running on a Windows / Linux PC with a tuner); descrambling
 is done on the server.
+
+To move to another device, export the settings (servers, channel lists and display settings) to a file with
+"設定を書き出す…" in the settings ("書き出し…" in the BonDriver tab on macOS) and open that file on the new device with
+"設定ファイルから読み込む…" ("読み込み…" on macOS). The file works on Mac, iPhone / iPad and Android, and contains your
+server addresses. This needs version 1.2 or later on iPhone / iPad and 0.1.24 or later on macOS.
 
 For bug reports, requests and questions, please open an issue on GitHub:
 <https://github.com/shigeya-t/bonview/issues>. Please do not post server addresses or configuration files.
