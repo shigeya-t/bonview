@@ -112,7 +112,8 @@ A separate SwiftPM package depending on this one by path. `libBonViewJNI.so` = `
   `TunnelConfig.parse`; Kotlin decodes the bytes as UTF-8 or Shift_JIS, at most 256 KiB) into a server.
 - `Guide.swift`: `GuideStore`, the guide in `files/EPG/<profile id>.json` in the same `EPGStore` format, saved every
   5 min / after a grab / on disconnect, queried by Kotlin with JSON (`search` / `genre` filter with `EPGSearch`).
-- `FilePlayback.swift`: `NativeCore.playFile` plays a recorded TS the user picked (Settings 「TSファイルを再生…」,
+- `FilePlayback.swift`: `NativeCore.playFile` plays a recorded TS the user picked (「TSファイルを再生…」 in the server menu,
+  on the messages shown while nothing plays, in the TV menu and in the settings; `ui/TsFilePicker.kt`,
   `PlayerModel.playFile`: the content URI's descriptor is detached and handed over, the session closes it) with
   `TSFilePlayer`, as the Apple apps do, straight into the player (not the passive EPG collector). The state's connection
   is `file` (`Connection.FILE`, `fileName`, `file` = position / duration / paused / scan speed) — treated as playing for
@@ -207,7 +208,7 @@ A separate SwiftPM package depending on this one by path. `libBonViewJNI.so` = `
   text fields through `FormField` (read-only until OK, or the keyboard opens when the focus passes); long text through
   `tvScroll`; back is handled by `tvBack`, as Compose would use the key to move the focus.
 - The guide grid is one focus stop with a `GuideCursor`; back from it goes to the app bar. The file pickers are hidden
-  when nothing handles `ACTION_OPEN_DOCUMENT`, as on most TVs.
+  (`rememberCanPickFiles`) when nothing handles `ACTION_OPEN_DOCUMENT`, as on most TVs.
 - Try it on an `android-tv` system image with `adb shell input dpad keyevent DPAD_DOWN`.
 
 ### Ads (`Ads.kt`, AdMob, as on iOS)

@@ -42,6 +42,8 @@ extension CaptionLayers {
 struct PlayerStateOverlay: View {
     @Environment(AppModel.self) private var model
     let openSettings: () -> Void
+    /// Picks a recorded TS to play, offered wherever nothing plays (iOS; the Mac has its File menu).
+    var openFile: (() -> Void)?
 
     var body: some View {
         switch model.state {
@@ -70,13 +72,27 @@ struct PlayerStateOverlay: View {
         VStack(spacing: 12) {
             Text(text).foregroundStyle(.white).multilineTextAlignment(.center).font(Self.font)
             #if os(iOS)
-            Button(button, action: action).buttonStyle(.borderedProminent)
+            // Side by side where they fit: the picture is not tall on an iPhone.
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 12) { buttons(button, action) }
+                VStack(spacing: 8) { buttons(button, action) }
+            }
             #else
             Button(button, action: action)
             #endif
         }
         .padding(24)
     }
+
+    #if os(iOS)
+    @ViewBuilder
+    private func buttons(_ title: String, _ action: @escaping () -> Void) -> some View {
+        Button(title, action: action).buttonStyle(.borderedProminent)
+        if let openFile {
+            Button("TSファイルを再生…", action: openFile).buttonStyle(.bordered).tint(.white)
+        }
+    }
+    #endif
 
     private func banner(_ text: String) -> some View {
         VStack {

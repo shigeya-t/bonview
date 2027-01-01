@@ -133,7 +133,7 @@ struct SettingsScreen: View {
 
     private var importTypes: [UTType] {
         switch importKind {
-        case .tsFile: return [.mpeg2TransportStream, UTType(filenameExtension: "m2ts") ?? .data, .data]
+        case .tsFile: return UTType.recordedTS
         case .config: return [.data, .plainText, .item]
         }
     }
@@ -163,6 +163,11 @@ struct SettingsScreen: View {
             importError = String(describing: error)
         }
     }
+}
+
+extension UTType {
+    /// What the pickers of a recorded TS offer: any file, as recordings often have no type of their own.
+    static let recordedTS: [UTType] = [.mpeg2TransportStream, UTType(filenameExtension: "m2ts") ?? .data, .data]
 }
 
 /// One server: editor plus connect / delete.

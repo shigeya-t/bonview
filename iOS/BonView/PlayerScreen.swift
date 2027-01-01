@@ -3,6 +3,7 @@ import BonDriver
 import MediaCore
 import SwiftUI
 import TSCore
+import UniformTypeIdentifiers
 
 /// Main screen. Portrait: picture on top, controls and the panel below. iPhone landscape: the
 /// picture fills the screen and the controls appear on tap. Wide (iPad landscape): picture with
@@ -16,6 +17,8 @@ struct PlayerScreen: View {
     @Environment(Ads.self) private var ads
     @Environment(\.verticalSizeClass) private var verticalSizeClass
     @State private var sheet: Sheet?
+    @State private var showFilePicker = false
+    @State private var fileError: String?
     @State private var controlsVisible = true
     @State private var hideTask: Task<Void, Never>?
     /// Full screen chosen with the button (landscape is locked while it is on).
@@ -51,7 +54,7 @@ struct PlayerScreen: View {
                         Divider()
                         let panelWidth = min(380, geo.size.width * 0.36)
                         VStack(spacing: 0) {
-                            PanelView(besidePicture: true, openSettings: { sheet = .settings })
+                            PanelView(besidePicture: true, openSettings: { sheet = .settings }, openFile: { showFilePicker = true })
                             AdBanner(width: panelWidth)
                         }
                         .frame(width: panelWidth)
@@ -62,7 +65,7 @@ struct PlayerScreen: View {
                         FileControlBar()
                         ControlBar(sheet: $sheet, isFullScreen: false, toggleFullScreen: enterFullScreen)
                         Divider()
-                        PanelView(openSettings: { sheet = .settings })
+                        PanelView(openSettings: { sheet = .settings }, openFile: { showFilePicker = true })
                         AdBanner(width: geo.size.width)
                     }
                 }
@@ -96,6 +99,15 @@ struct PlayerScreen: View {
         .sheet(isPresented: $model.showScanSheet) {
             ChannelScanScreen().environment(model).interactiveDismissDisabled(model.isScanning)
         }
+        .fileImporter(isPresented: $showFilePicker, allowedContentTypes: UTType.recordedTS) { result in
+            switch result {
+            case .success(let url): model.openFile(url)
+            case .failure(let error): fileError = error.localizedDescription
+            }
+        }
+        .alert("ファイルを開けませんでした", isPresented: Binding(get: { fileError != nil }, set: { if !$0 { fileError = nil } })) {
+            Button("OK") {}
+        } message: { Text(fileError ?? "") }
     }
 
     /// Where the picture goes in the current layout (see `body`).
@@ -114,7 +126,7 @@ struct PlayerScreen: View {
             if pip?.isActive != true {
                 CaptionLayers(model)
             }
-            PlayerStateOverlay(openSettings: { sheet = .settings })
+            PlayerStateOverlay(openSettings: { sheet = .settings }, openFile: { showFilePicker = true })
             FileScanBadge()
         }
         .clipped()

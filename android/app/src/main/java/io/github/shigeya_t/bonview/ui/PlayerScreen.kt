@@ -14,6 +14,7 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
@@ -46,6 +47,7 @@ import androidx.compose.material.icons.filled.FullscreenExit
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.LinkOff
+import androidx.compose.material.icons.filled.Movie
 import androidx.compose.material.icons.filled.PictureInPictureAlt
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
@@ -53,6 +55,7 @@ import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.filled.UnfoldMore
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -136,6 +139,8 @@ fun PlayerScreen(
   val captionStyle by model.captionStyle.collectAsState()
   // Here, not in the portrait layout, so it survives a turn to landscape and back.
   var panelTab by rememberSaveable { mutableIntStateOf(0) }
+  // Here, as the layouts below come and go while the picker is open.
+  val pickTsFile = rememberTsFilePicker(model)
   val playing = state.isPlaying
   val configuration = LocalConfiguration.current
   val landscape = configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
@@ -180,7 +185,7 @@ fun PlayerScreen(
         onTap = { if (controlsVisible) controlsVisible = false else controlsShownAt++ },
         modifier = Modifier.fillMaxSize(),
       )
-      VideoOverlay(state, model, localNetwork, onRequestLocalNetwork, Modifier.align(Alignment.Center))
+      VideoOverlay(state, model, localNetwork, onRequestLocalNetwork, pickTsFile, Modifier.align(Alignment.Center))
       FileScanBadge(state.file, Modifier.align(Alignment.TopStart))
       if (controlsVisible) {
         FullScreenInfo(state, exitFullScreen, Modifier.align(Alignment.TopCenter))
@@ -225,7 +230,7 @@ fun PlayerScreen(
         onTap = { if (buttonVisible) buttonVisible = false else buttonShownAt++ },
         modifier = Modifier.fillMaxSize(),
       )
-      VideoOverlay(state, model, localNetwork, onRequestLocalNetwork, Modifier.align(Alignment.Center))
+      VideoOverlay(state, model, localNetwork, onRequestLocalNetwork, pickTsFile, Modifier.align(Alignment.Center))
       FileScanBadge(state.file, Modifier.align(Alignment.TopStart))
       // Live TV can't pause: stop releases the stream and the tuner; the overlay's 再生 connects again.
       // A file has its own controls under the picture.
@@ -257,6 +262,7 @@ fun PlayerScreen(
     ) {
       Text("サーバーが登録されていません。", textAlign = TextAlign.Center)
       Button(onClick = onAddServer) { Text("サーバーを追加") }
+      if (pickTsFile != null) OutlinedButton(onClick = pickTsFile) { Text("TSファイルを再生…") }
     }
   }
 
@@ -312,7 +318,7 @@ fun PlayerScreen(
           if (profiles.isEmpty()) {
             noServer()
           } else {
-            ServerBar(state, model, onSettings)
+            ServerBar(state, model, pickTsFile, onSettings)
             PlayerPanel(state, model, panelTab, { panelTab = it }, Modifier.weight(1f)) { ChannelList(state, model, onScan, it) }
           }
           // The ad: at the bottom of the panel, never over the picture.
@@ -330,7 +336,7 @@ fun PlayerScreen(
       }
       ProgramInfo(state, model)
       ServiceChips(state, model)
-      ServerBar(state, model, onSettings)
+      ServerBar(state, model, pickTsFile, onSettings)
       PlayerPanel(state, model, panelTab, { panelTab = it }, Modifier.weight(1f)) { ChannelList(state, model, onScan, it) }
       // The ad: at the bottom of the portrait layout only, never over the picture in full screen.
       banner()
@@ -491,11 +497,13 @@ private fun VideoOverlay(
   model: PlayerModel,
   localNetwork: Boolean,
   onRequestLocalNetwork: () -> Unit,
+  pickTsFile: (() -> Unit)?,
   modifier: Modifier,
 ) {
   val stopped by model.stopped.collectAsState()
   val message: String? = when {
-    !localNetwork -> "BonDriver サーバーに接続するには、ローカル ネットワークへのアクセス（付近のデバイス）を許可してください。"
+    // A file needs no network.
+    !localNetwork && state.connection != Connection.FILE -> "BonDriver サーバーに接続するには、ローカル ネットワークへのアクセス（付近のデバイス）を許可してください。"
     stopped && state.connection == Connection.IDLE -> "再生を停止しました"
     state.connection == Connection.CONNECTING -> "接続中…"
     state.connection == Connection.FAILED -> state.error ?: "接続できません"
@@ -511,12 +519,19 @@ private fun VideoOverlay(
     verticalArrangement = Arrangement.spacedBy(12.dp),
   ) {
     Text(message, color = Color.White, textAlign = TextAlign.Center)
-    if (!localNetwork) {
-      Button(onClick = onRequestLocalNetwork) { Text("許可する") }
-    } else if (stopped && state.connection == Connection.IDLE) {
-      Button(onClick = model::play) { Text("再生") }
-    } else if (state.connection == Connection.FAILED) {
-      Button(onClick = model::connect) { Text("再接続") }
+    val action: Pair<String, () -> Unit>? = when {
+      state.connection == Connection.FILE -> null
+      !localNetwork -> "許可する" to onRequestLocalNetwork
+      stopped && state.connection == Connection.IDLE -> "再生" to model::play
+      state.connection == Connection.FAILED -> "再接続" to model::connect
+      else -> null
+    }
+    // Nothing plays: a recorded file is the other thing to watch.
+    if (action != null) FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally)) {
+      Button(onClick = action.second) { Text(action.first) }
+      if (pickTsFile != null) {
+        OutlinedButton(onClick = pickTsFile, colors = ButtonDefaults.outlinedButtonColors(contentColor = Color.White)) { Text("TSファイルを再生…") }
+      }
     }
   }
 }
@@ -743,9 +758,9 @@ private fun EntryMenu(e: ChannelEntry, model: PlayerModel, onDismiss: () -> Unit
   }
 }
 
-/** The server being watched, with a menu to switch servers, disconnect / reconnect and open the settings (iOS: ServerBar). */
+/** The server being watched, with a menu to switch servers, play a recorded file, disconnect / reconnect and open the settings (iOS: ServerBar). */
 @Composable
-private fun ServerBar(state: SessionState, model: PlayerModel, onSettings: () -> Unit) {
+private fun ServerBar(state: SessionState, model: PlayerModel, pickTsFile: (() -> Unit)?, onSettings: () -> Unit) {
   val profiles by model.profiles.collectAsState()
   val currentId by model.currentProfileId.collectAsState()
   val stopped by model.stopped.collectAsState()
@@ -787,6 +802,13 @@ private fun ServerBar(state: SessionState, model: PlayerModel, onSettings: () ->
         )
       }
       HorizontalDivider()
+      if (pickTsFile != null) {
+        DropdownMenuItem(
+          text = { Text("TSファイルを再生…") }, leadingIcon = { Icon(Icons.Filled.Movie, contentDescription = null) },
+          onClick = { open = false; pickTsFile() },
+        )
+        HorizontalDivider()
+      }
       if (state.isPlaying) {
         DropdownMenuItem(
           text = { Text(if (state.connection == Connection.FILE) "停止" else "切断") }, leadingIcon = { Icon(Icons.Filled.LinkOff, contentDescription = null) },
