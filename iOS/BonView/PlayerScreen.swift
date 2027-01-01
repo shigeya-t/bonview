@@ -399,7 +399,7 @@ private struct GuideScreen: View {
 
     var body: some View {
         NavigationStack {
-            ProgramGuideView()
+            ProgramGuideView(onWatch: { dismiss() })
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
                     ToolbarItem(placement: .cancellationAction) {

@@ -558,8 +558,16 @@ final class AppModel {
 
     // MARK: - Tuning
 
+    /// Not connected (a file is open, stopped, or the connection failed): connects to the server first.
     func tune(_ ch: TuningSpace.Channel, service: UInt16? = nil) {
-        guard let d = driver, let profile = currentProfile, !isScanning else { return }
+        guard let profile = currentProfile, !isScanning else { return }
+        guard state == .connected, let d = driver else {
+            // Every connection starts on the last channel, so make it this one, also while connecting.
+            Preferences.setLastChannel((ch.space, ch.index), for: profile.id)
+            if let service { Preferences.setLastService(service, for: profile.id, space: ch.space, channel: ch.index) }
+            if state != .connecting { connect(profile) }
+            return
+        }
         if let service, ch == currentChannel, !isTuning, !channelLocked {
             // Same physical channel: just switch the service.
             selectService(service)
@@ -602,6 +610,8 @@ final class AppModel {
 
     /// Next/previous channel within the current tuning space (like ↑/↓ on a TV remote).
     func stepChannel(_ delta: Int) {
+        // Unlike a channel picked by the user, a step has nothing to start from without a connection.
+        guard driver != nil else { return }
         let entries = visibleEntries
         if !entries.isEmpty {
             let i = entries.firstIndex { $0.tuningChannel == currentChannel && $0.service.serviceID == selection?.serviceID }
@@ -727,6 +737,11 @@ final class AppModel {
 
     func openFile(_ url: URL) {
         disconnect()
+        // Started with the file, before any connection: the channels and the guide to pick from.
+        if let p = currentProfile, epgProfileID != p.id {
+            loadChannelList(for: p.id)
+            loadEPG(p)
+        }
         let file: TSFile
         do {
             file = try TSFile(url: url)

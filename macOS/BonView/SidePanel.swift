@@ -41,9 +41,10 @@ private struct ChannelPanel: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            if model.spaces.isEmpty {
+            // Without a connection there is only the scanned list: picking a channel there connects.
+            if model.spaces.isEmpty && model.scannedChannels.isEmpty {
                 Text("チャンネルがありません").foregroundStyle(.secondary).frame(maxWidth: .infinity, maxHeight: .infinity)
-            } else if model.scannedChannels.isEmpty || showPhysical {
+            } else if model.scannedChannels.isEmpty || (showPhysical && !model.spaces.isEmpty) {
                 physicalList
             } else {
                 scannedList
@@ -55,6 +56,7 @@ private struct ChannelPanel: View {
                 Spacer()
                 if !model.scannedChannels.isEmpty {
                     Toggle("物理チャンネル", isOn: $showPhysical).toggleStyle(.checkbox).font(.caption)
+                        .disabled(model.spaces.isEmpty)
                 }
             }
             .buttonStyle(.borderless)

@@ -369,21 +369,34 @@ class PlayerModel(application: Application) : AndroidViewModel(application) {
   /** A physical channel: `service`, else the one last watched there (also in an earlier run), else the first. */
   fun tune(channel: SessionState.Channel, service: Int? = null) {
     val last = currentProfile?.let { settings.lastService(it.id, channel.space, channel.index) }
-    if (backToServer(channel.space, channel.index, service ?: last)) return
+    if (connectTo(channel.space, channel.index, service ?: last)) return
     NativeCore.tune(session, channel.space, channel.index, service ?: last ?: -1)
   }
 
   fun tune(entry: ChannelEntry) {
-    if (backToServer(entry.channel.space, entry.channel.channel, entry.service.id)) return
+    if (connectTo(entry.channel.space, entry.channel.channel, entry.service.id)) return
     NativeCore.tune(session, entry.channel.space, entry.channel.channel, entry.service.id)
   }
 
-  /** A channel picked while a file plays: connect to the server again, which then tunes to it. */
-  private fun backToServer(space: Int, channel: Int, service: Int?): Boolean {
-    if (_state.value.connection != SessionState.Connection.FILE) return false
+  /**
+   * A channel picked while not connected (a file is open, stopped, or the connection failed): connect to the
+   * server, which starts on the last channel: this one. False when connected: just tune.
+   */
+  private fun connectTo(space: Int, channel: Int, service: Int?): Boolean {
+    val connection = _state.value.connection
+    if (connection == SessionState.Connection.CONNECTED) return false
     val profile = currentProfile ?: return true
     settings.setLastChannel(profile.id, space, channel, service)
-    connect()
+    if (connection == SessionState.Connection.CONNECTING) return true
+    active = true
+    if (_localNetworkAllowed.value) {
+      connect()
+    } else {
+      // Close the file: the player then asks for the permission, and connects once it is given.
+      userStopped = false
+      _stopped.value = false
+      NativeCore.disconnect(session)
+    }
     return true
   }
 

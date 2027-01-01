@@ -129,7 +129,6 @@ fun GuideScreen(model: PlayerModel, onBack: () -> Unit, onWatch: () -> Unit) {
   // Only what this screen shows: the whole state changes twice a second while playing.
   val epgLastEnd by model.stateOf { it.epgLastEnd }
   val epgVersion by model.stateOf { it.epgVersion }
-  val connected by model.stateOf { it.connection == Connection.CONNECTED }
   val entries by model.entries.collectAsState()
   val hidden by model.hidden.collectAsState()
   val visible = remember(entries, hidden) { entries.filter { it.id !in hidden } }
@@ -316,7 +315,7 @@ fun GuideScreen(model: PlayerModel, onBack: () -> Unit, onWatch: () -> Unit) {
       Dialog(onDismissRequest = { selected = null }, DialogProperties(usePlatformDefaultWidth = false)) {
         Surface(Modifier.width(680.dp).heightIn(max = 460.dp), shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surfaceContainerHigh) {
           Box(Modifier.padding(top = 24.dp)) {
-            EventDetail(model, entry, event, connected = connected) {
+            EventDetail(model, entry, event) {
               model.tune(entry)
               selected = null
               onWatch()
@@ -327,7 +326,7 @@ fun GuideScreen(model: PlayerModel, onBack: () -> Unit, onWatch: () -> Unit) {
       return@let
     }
     ModalBottomSheet(onDismissRequest = { selected = null }) {
-      EventDetail(model, entry, event, connected = connected) {
+      EventDetail(model, entry, event) {
         model.tune(entry)
         selected = null
         onWatch()
@@ -682,13 +681,13 @@ private fun SearchResultRow(model: PlayerModel, e: ChannelEntry, ev: GuideEvent,
 
 /** Full programme information, in a bottom sheet. */
 @Composable
-private fun EventDetail(model: PlayerModel, entry: ChannelEntry, event: GuideEvent, connected: Boolean, onWatch: () -> Unit) {
+private fun EventDetail(model: PlayerModel, entry: ChannelEntry, event: GuideEvent, onWatch: () -> Unit) {
   val full by produceState(initialValue = event, entry, event) { value = model.guideEvent(entry, event) ?: event }
   if (LocalTv.current) {
     // The button stays; Down goes on to the text, which then scrolls.
     val scroll = rememberScrollState()
     Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp).padding(bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-      EventHeading(model, entry, full, connected, onWatch)
+      EventHeading(model, entry, full, onWatch)
       Column(Modifier.weight(1f, fill = false).tvScroll(scroll, initialFocus = false).verticalScroll(scroll), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         EventText(full)
       }
@@ -701,14 +700,14 @@ private fun EventDetail(model: PlayerModel, entry: ChannelEntry, event: GuideEve
       Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp).padding(bottom = 24.dp),
       verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-      EventHeading(model, entry, full, connected, onWatch)
+      EventHeading(model, entry, full, onWatch)
       EventText(full)
     }
   }
 }
 
 @Composable
-private fun EventHeading(model: PlayerModel, entry: ChannelEntry, full: GuideEvent, connected: Boolean, onWatch: () -> Unit) {
+private fun EventHeading(model: PlayerModel, entry: ChannelEntry, full: GuideEvent, onWatch: () -> Unit) {
   Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
       StationLogo(model, entry.channel.originalNetworkId, entry.service.id, height = 18.dp)
@@ -731,7 +730,7 @@ private fun EventHeading(model: PlayerModel, entry: ChannelEntry, full: GuideEve
       style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
     Text(full.title, style = MaterialTheme.typography.titleMedium)
-    Button(onClick = onWatch, enabled = connected, modifier = Modifier.initialFocus().tvFocusFrame(ButtonDefaults.shape)) { Text("このチャンネルを視聴") }
+    Button(onClick = onWatch, modifier = Modifier.initialFocus().tvFocusFrame(ButtonDefaults.shape)) { Text("このチャンネルを視聴") }
   }
 }
 
