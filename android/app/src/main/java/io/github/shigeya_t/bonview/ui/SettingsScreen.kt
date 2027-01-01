@@ -1,7 +1,6 @@
 package io.github.shigeya_t.bonview.ui
 
 import android.content.Context
-import android.content.Intent
 import android.net.Uri
 import android.provider.OpenableColumns
 import android.widget.Toast
@@ -100,13 +99,7 @@ fun SettingsScreen(
   val ffmpegVersion = remember { NativeCore.ffmpegVersion() }
   val context = LocalContext.current
   var importError by remember { mutableStateOf<String?>(null) }
-  var fileError by remember { mutableStateOf<String?>(null) }
-  // Recorded TS files have no dependable MIME type (video/mp2t, octet-stream, none): offer every file.
-  val tsPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-    if (uri == null) return@rememberLauncherForActivityResult
-    val error = model.playFile(uri)
-    if (error == null) onBack() else fileError = error
-  }
+  val pickTsFile = rememberTsFilePicker(model, onPlay = onBack)
   var pendingBackup by remember { mutableStateOf<SettingsBackup?>(null) }
   var exportError by remember { mutableStateOf<String?>(null) }
   val scope = rememberCoroutineScope()
@@ -178,17 +171,8 @@ fun SettingsScreen(
       confirmButton = { TextButton(onClick = { importError = null }) { Text("OK") } },
     )
   }
-  fileError?.let { message ->
-    AlertDialog(
-      onDismissRequest = { fileError = null },
-      title = { Text("ファイルを再生できません") },
-      text = { Text(message) },
-      confirmButton = { TextButton(onClick = { fileError = null }) { Text("OK") } },
-    )
-  }
   val tv = LocalTv.current
-  // Most TVs have nothing to pick a file with.
-  val canPickFiles = remember { !tv || canPickFiles(context) }
+  val canPickFiles = rememberCanPickFiles()
   val first = Modifier.initialFocus()
   Scaffold(
     topBar = {
@@ -293,12 +277,12 @@ fun SettingsScreen(
         GuideGrabStatus(model, Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
         SettingsRow("番組表を消去", null, enabled = true, onClick = model::clearEpg)
       }
-      if (canPickFiles) {
+      if (pickTsFile != null) {
         HorizontalDivider()
         SectionHeader("ファイル")
       }
-      if (canPickFiles) Row(
-        Modifier.fillMaxWidth().clickable { tsPicker.launch(arrayOf("*/*")) }.padding(horizontal = 20.dp, vertical = 14.dp),
+      if (pickTsFile != null) Row(
+        Modifier.fillMaxWidth().clickable(onClick = pickTsFile).padding(horizontal = 20.dp, vertical = 14.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
       ) {
         Icon(Icons.Filled.Movie, contentDescription = null)
@@ -489,13 +473,6 @@ private fun SecondsStepper(label: String, value: Int, onChange: (Int) -> Unit) {
       Icon(Icons.Filled.Add, contentDescription = "$label を長く")
     }
   }
-}
-
-/** Something can pick a document; TVs answer with a stub that only says that nothing can. */
-private fun canPickFiles(context: Context): Boolean {
-  val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*")
-  val activity = intent.resolveActivity(context.packageManager) ?: return false
-  return "stub" !in activity.packageName && "Stub" !in activity.className
 }
 
 /** The text and name of a picked settings file. Windows .ini files are usually Shift_JIS; BonView's own are UTF-8. */

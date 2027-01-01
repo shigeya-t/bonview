@@ -30,6 +30,7 @@ import androidx.compose.material.icons.filled.FastForward
 import androidx.compose.material.icons.filled.FastRewind
 import androidx.compose.material.icons.filled.Forward30
 import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.Movie
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Replay10
@@ -125,8 +126,9 @@ fun TvPlayerScreen(
   val root = remember { FocusRequester() }
   BackHandler(enabled = panel != TvPanel.NONE) { panel = TvPanel.NONE }
 
+  val pickTsFile = rememberTsFilePicker(model)
   val message = tvMessage(
-    state, localNetwork, profiles.isEmpty(), stopped, onRequestLocalNetwork, onAddServer, onSettings,
+    state, localNetwork, profiles.isEmpty(), stopped, onRequestLocalNetwork, onAddServer, onSettings, pickTsFile,
     play = model::play, connect = model::connect,
   )
   val asking = message?.primary != null
@@ -251,6 +253,7 @@ fun TvPlayerScreen(
           } else {
             TvMenuButton(Icons.Filled.PlayArrow, "再生") { close(); model.play() }
           }
+          if (pickTsFile != null) TvMenuButton(Icons.Filled.Movie, "TSファイル") { close(); pickTsFile() }
           TvMenuButton(Icons.Filled.Settings, "設定", onClick = onSettings)
         }
       }
@@ -264,11 +267,11 @@ fun TvPlayerScreen(
 
 // MARK: - Messages
 
-/** A message over the picture, with up to two buttons (label → action). */
+/** A message over the picture; [primary] and the [others] are its buttons (label → action). */
 private class TvMessage(
   val text: String,
   val primary: Pair<String, () -> Unit>? = null,
-  val secondary: Pair<String, () -> Unit>? = null,
+  val others: List<Pair<String, () -> Unit>> = emptyList(),
 )
 
 private fun tvMessage(
@@ -279,21 +282,25 @@ private fun tvMessage(
   onRequestLocalNetwork: () -> Unit,
   onAddServer: () -> Unit,
   onSettings: () -> Unit,
+  pickTsFile: (() -> Unit)?,
   play: () -> Unit,
   connect: () -> Unit,
 ): TvMessage? {
-  val settings = "設定" to onSettings
+  // Nothing plays: a recorded file is the other thing to watch, where one can be picked.
+  val others = listOfNotNull(pickTsFile?.let { "TSファイルを再生…" to it }, "設定" to onSettings)
+  // A file needs no server and no network.
+  val file = state.connection == Connection.FILE
   return when {
-    noServer -> TvMessage(
+    noServer && !file -> TvMessage(
       "BonDriver サーバーが登録されていません。\nBonDriverProxy(Ex) などを動かしているパソコンを登録してください。",
-      "サーバーを追加" to onAddServer, settings,
+      "サーバーを追加" to onAddServer, others,
     )
-    !localNetwork -> TvMessage(
+    !localNetwork && !file -> TvMessage(
       "BonDriver サーバーに接続するには、ローカル ネットワークへのアクセス（付近のデバイス）を許可してください。",
-      "許可する" to onRequestLocalNetwork, settings,
+      "許可する" to onRequestLocalNetwork, others,
     )
-    stopped && state.connection == Connection.IDLE -> TvMessage("再生を停止しました", "再生" to play, settings)
-    state.connection == Connection.FAILED -> TvMessage(state.error ?: "接続できません", "再接続" to connect, settings)
+    stopped && state.connection == Connection.IDLE -> TvMessage("再生を停止しました", "再生" to play, others)
+    state.connection == Connection.FAILED -> TvMessage(state.error ?: "接続できません", "再接続" to connect, others)
     state.connection == Connection.CONNECTING -> TvMessage("接続中…")
     state.locked -> TvMessage("チャンネルがロックされています（他のクライアントが使用中）")
     state.tuning -> TvMessage("選局中…")
@@ -314,7 +321,7 @@ private fun TvMessageBox(message: TvMessage, focus: Boolean, modifier: Modifier)
     val first = Modifier.initialFocus(message.text to focus)
     Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
       TvButton(primary.first, first, primary.second)
-      message.secondary?.let { (label, action) -> TvButton(label, onClick = action) }
+      for ((label, action) in message.others) TvButton(label, onClick = action)
     }
   }
 }
@@ -404,7 +411,8 @@ private fun TvInfoBar(state: SessionState, model: PlayerModel, modifier: Modifie
 
 @Composable
 private fun TvMenuButton(icon: ImageVector, label: String, modifier: Modifier = Modifier, onClick: () -> Unit) {
-  TvFocusable(onClick, modifier.width(112.dp)) {
+  // Eight of them fit between the safe edges of a 960 dp wide screen.
+  TvFocusable(onClick, modifier.width(100.dp)) {
     Column(
       Modifier.fillMaxWidth().padding(vertical = 10.dp),
       horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp),

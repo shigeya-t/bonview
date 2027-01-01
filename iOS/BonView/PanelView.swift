@@ -18,10 +18,11 @@ struct PanelView: View {
     /// Beside the picture (wide layouts) rather than under it.
     var besidePicture = false
     var openSettings: () -> Void = {}
+    var openFile: () -> Void = {}
 
     var body: some View {
         VStack(spacing: 0) {
-            ServerBar(openSettings: openSettings)
+            ServerBar(openSettings: openSettings, openFile: openFile)
             Picker("", selection: $tab) {
                 ForEach(Tab.allCases) { Text($0.rawValue).tag($0) }
             }
@@ -64,10 +65,11 @@ private struct PanelRowLeadingMargin: ViewModifier {
 
 // MARK: - Server
 
-/// Current server and connection state; the menu switches servers, connects and disconnects.
+/// Current server and connection state; the menu switches servers, plays a recorded file, connects and disconnects.
 private struct ServerBar: View {
     @Environment(AppModel.self) private var model
     var openSettings: () -> Void
+    var openFile: () -> Void
 
     var body: some View {
         Menu {
@@ -85,6 +87,11 @@ private struct ServerBar: View {
                         }
                     }
                 }
+            }
+            Section {
+                Button("TSファイルを再生…", systemImage: "film") { openFile() }
+            }
+            if !model.profiles.isEmpty {
                 Section {
                     switch model.state {
                     case .connected, .connecting:

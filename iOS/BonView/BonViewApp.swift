@@ -58,7 +58,8 @@ struct BonViewApp: App {
                 }
         }
         .onChange(of: backgroundPlayback) { _, on in pip?.setAutomaticStart(on) }
-        .onChange(of: scenePhase) { _, phase in
+        .onChange(of: scenePhase) { old, phase in
+            if old == .active { nowPlaying?.captureArtwork() }
             switch phase {
             case .background:
                 model.saveProfilesNow()
