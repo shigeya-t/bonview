@@ -24,6 +24,8 @@ final class NowPlaying {
     private var lastInfoKey = ""
     /// The file position last published, and when: the system goes on from it by itself.
     private var publishedPosition: (seconds: Double, at: TimeInterval, rate: Double)?
+    /// When the info was last published: its elapsed time is as of then.
+    private var publishedAt: TimeInterval = 0
     /// A call or Siri paused the file.
     private var pausedByInterruption = false
     private var observers: [NSObjectProtocol] = []
@@ -236,11 +238,12 @@ final class NowPlaying {
         }
         if let artwork { info[MPMediaItemPropertyArtwork] = artwork }
         MPNowPlayingInfoCenter.default().nowPlayingInfo = info
+        publishedAt = now
         if playing { scheduleArtwork(for: channel) }
     }
 
     /// Use a frame of the channel as artwork once the picture is up (not possible in the background,
-    /// where video is not decoded; the previous artwork stays).
+    /// where video is not decoded; the previous artwork stays). `captureArtwork` renews it later.
     private func scheduleArtwork(for channel: String) {
         guard channel != artworkKey else { return }
         artworkTask?.cancel()
@@ -257,15 +260,44 @@ final class NowPlaying {
                 nonisolated(unsafe) let frame = pb
                 let cg = await Task.detached(priority: .utility) { FrameSnapshot.cgImage(from: frame) }.value
                 guard let cg, !Task.isCancelled, self.model.channelTitle == channel else { continue }
-                let image = UIImage(cgImage: cg)
-                self.artwork = MPMediaItemArtwork(boundsSize: image.size) { _ in image }
-                self.artworkKey = channel
-                if var info = MPNowPlayingInfoCenter.default().nowPlayingInfo {
-                    info[MPMediaItemPropertyArtwork] = self.artwork
-                    MPNowPlayingInfoCenter.default().nowPlayingInfo = info
-                }
+                self.setArtwork(cg, for: channel)
                 return
             }
         }
+    }
+
+    /// The app is being left or the screen locked: the picture on screen now becomes the artwork, as
+    /// none is decoded in the background. Called while the app is still inactive: the GPU is not
+    /// available to Core Image once it is in the background (the artwork then stays as it was).
+    func captureArtwork() {
+        guard model.isActive, !model.isTuning else { return }
+        let presenter = model.player.presenter
+        // Live, a stopped clock means that the frozen picture may be the previous channel's.
+        guard model.isFileOpen || presenter.clockSeconds != nil, let pb = presenter.currentFrame() else { return }
+        let channel = model.channelTitle
+        nonisolated(unsafe) let frame = pb
+        Task { @MainActor [weak self] in
+            let cg = await Task.detached(priority: .userInitiated) { FrameSnapshot.cgImage(from: frame) }.value
+            guard let self, let cg, self.model.isActive, self.model.channelTitle == channel else { return }
+            self.artworkTask?.cancel()
+            self.setArtwork(cg, for: channel)
+        }
+    }
+
+    private func setArtwork(_ cg: CGImage, for channel: String) {
+        let image = UIImage(cgImage: cg)
+        artwork = MPMediaItemArtwork(boundsSize: image.size) { _ in image }
+        artworkKey = channel
+        guard var info = MPNowPlayingInfoCenter.default().nowPlayingInfo else { return }
+        info[MPMediaItemPropertyArtwork] = artwork
+        // Published again, the elapsed time counts from now: bring it up to date.
+        let now = ProcessInfo.processInfo.systemUptime
+        if let elapsed = info[MPNowPlayingInfoPropertyElapsedPlaybackTime] as? Double,
+           let rate = info[MPNowPlayingInfoPropertyPlaybackRate] as? Double {
+            let duration = info[MPMediaItemPropertyPlaybackDuration] as? Double ?? .infinity
+            info[MPNowPlayingInfoPropertyElapsedPlaybackTime] = min(max(0, elapsed + (now - publishedAt) * rate), duration)
+        }
+        publishedAt = now
+        MPNowPlayingInfoCenter.default().nowPlayingInfo = info
     }
 }
