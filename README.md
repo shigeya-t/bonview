@@ -275,7 +275,7 @@ C:\DTV\
 
 ### TS ファイルを開く
 
-録画済みの `.ts` / `.m2ts` は、⌘O、Finder の「このアプリケーションで開く」、または `BonView.app/Contents/MacOS/BonView file.ts` で開けます。
+録画済みの `.ts` / `.m2ts` は、BonView のウインドウへのドラッグ＆ドロップ、⌘O、Finder の「このアプリケーションで開く」、または `BonView.app/Contents/MacOS/BonView file.ts` で開けます。
 
 再生中は、映像の下に操作バーを表示します。
 
