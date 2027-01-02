@@ -38,6 +38,7 @@ struct ContentView: View {
             }
         }
         .background { if model.isFileOpen { FileShortcuts() } }
+        .playsDroppedTSFile(model)
         .toolbar(model.chromeHidden ? .hidden : .automatic, for: .windowToolbar)
         .navigationTitle(model.channelTitle)
         .sheet(isPresented: $model.showScanSheet) {
